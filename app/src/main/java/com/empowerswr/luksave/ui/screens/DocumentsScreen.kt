@@ -3,11 +3,15 @@ package com.empowerswr.luksave.ui.screens
 import android.app.Activity
 import android.app.DownloadManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Environment
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.*
@@ -66,10 +70,12 @@ fun DocumentsScreen(
     var selectedDocumentType by remember { mutableStateOf("") }
     var files by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isLoadingFiles by remember { mutableStateOf(false) }
-    var isRefreshing by remember { mutableStateOf(false) } // Separate state for refresh
+    var isRefreshing by remember { mutableStateOf(false) }
     var lastClickTime by rememberSaveable { mutableStateOf(0L) }
-    var lastNavigatedFile by rememberSaveable { mutableStateOf<String?>(null) } // Keep for logging
+    var lastNavigatedFile by rememberSaveable { mutableStateOf<String?>(null) }
     var navigationAttemptCount by remember { mutableStateOf(0) }
+    var showUploadChoice by remember { mutableStateOf(false) }
+
     val documentTypes = listOf(
         "Passport" to "PPT",
         "National ID Card" to "NID",
@@ -79,7 +85,7 @@ fun DocumentsScreen(
         "Medical" to "MED",
         "Contract" to "CON",
         "Spouse Letter" to "SPO",
-        "Chief/Pastor Letter" to "REF"
+        "Chief Pastor Letter" to "REF"
     )
 
     var expanded by remember { mutableStateOf(false) }
@@ -87,11 +93,11 @@ fun DocumentsScreen(
     val coroutineScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val interactionSource = remember { MutableInteractionSource() }
-    // Log screen usage
+
     LaunchedEffect(Unit) {
         Timber.i("ScreenUsage: DocumentsScreen displayed, workerId=${PrefsHelper.getWorkerId(context) ?: "unknown"}, timestamp=${System.currentTimeMillis()}")
     }
-    // Handle clicks on the TextField to expand dropdown
+
     LaunchedEffect(interactionSource) {
         interactionSource.interactions.collect { interaction ->
             if (interaction is PressInteraction.Press) {
@@ -101,14 +107,13 @@ fun DocumentsScreen(
         }
     }
 
-    // File loading logic
     fun loadFiles() {
         scope.launch {
             isLoadingFiles = true
             isRefreshing = true
             try {
                 val token = PrefsHelper.getToken(localContext)
-                if (token?.isEmpty() != false) {
+                if (token.isNullOrEmpty()) {
                     coroutineScope.launch {
                         snackbarHostState.showSnackbar("Please log in to view documents")
                         navController.navigate("login") {
@@ -140,41 +145,67 @@ fun DocumentsScreen(
         }
     }
 
-    // Load files on composition
     LaunchedEffect(Unit) {
         loadFiles()
     }
 
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    // PDF picker (system document picker – no media permissions needed)
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null && selectedDocumentType.isNotEmpty()) {
             isUploading = true
             coroutineScope.launch {
                 try {
                     uploadFile(localContext, uri, selectedDocumentType, documentTypes, uploadService, isScanned = false)
-                    coroutineScope.launch {
-                        snackbarHostState.showSnackbar("Upload successful")
-                    }
-                    // Reload file list
+                    snackbarHostState.showSnackbar("Upload successful")
                     loadFiles()
                 } catch (e: HttpException) {
                     Timber.tag("DocumentsScreen").e(e, "Upload failed: HTTP ${e.code()} ${e.message()}")
                     val errorBody = e.response()?.errorBody()?.string()
-                    coroutineScope.launch {
-                        snackbarHostState.showSnackbar("Upload failed: HTTP ${e.code()} ${errorBody ?: e.message()}")
-                    }
+                    snackbarHostState.showSnackbar("Upload failed: HTTP ${e.code()} ${errorBody ?: e.message()}")
                 } catch (e: Exception) {
                     Timber.tag("DocumentsScreen").e(e, "Upload failed: ${e.message}")
-                    coroutineScope.launch {
-                        snackbarHostState.showSnackbar("Upload failed: ${e.message ?: "Unknown error"}")
-                    }
+                    snackbarHostState.showSnackbar("Upload failed: ${e.message ?: "Unknown error"}")
                 } finally {
                     isUploading = false
                 }
             }
         } else {
-            Timber.w("File picker: Invalid uri=$uri or documentType=$selectedDocumentType")
             coroutineScope.launch {
                 snackbarHostState.showSnackbar("Please select a file and document type")
+            }
+        }
+    }
+
+    // Photo picker (Android Photo Picker – no READ_MEDIA_* permissions)
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && selectedDocumentType.isNotEmpty()) {
+            isUploading = true
+            coroutineScope.launch {
+                try {
+                    val pdfFile = imageUriToPdfFile(localContext, uri)
+                    if (pdfFile == null) {
+                        snackbarHostState.showSnackbar("Could not convert photo to PDF")
+                        return@launch
+                    }
+                    // Upload the generated PDF (treat as scanned so it gets .pdf extension)
+                    uploadFileFromLocalFile(
+                        localContext,
+                        pdfFile,
+                        selectedDocumentType,
+                        documentTypes,
+                        uploadService
+                    )
+                    snackbarHostState.showSnackbar("Photo converted to PDF and uploaded")
+                    loadFiles()
+                } catch (e: HttpException) {
+                    Timber.tag("DocumentsScreen").e(e, "Upload failed: HTTP ${e.code()} ${e.message()}")
+                    snackbarHostState.showSnackbar("Upload failed: HTTP ${e.code()} ${e.message()}")
+                } catch (e: Exception) {
+                    Timber.tag("DocumentsScreen").e(e, "Upload failed: ${e.message}")
+                    snackbarHostState.showSnackbar("Upload failed: ${e.message ?: "Unknown error"}")
+                } finally {
+                    isUploading = false
+                }
             }
         }
     }
@@ -182,7 +213,13 @@ fun DocumentsScreen(
     val scannerOptions = GmsDocumentScannerOptions.Builder()
         .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
         .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
-        .setPageLimit(if (selectedDocumentType == "Contract") 10 else 1)
+        .setPageLimit(
+            when (selectedDocumentType) {
+                "Contract", "Medical" -> 20
+                "Driving Licence" -> 2   // front + back
+                else -> 1
+            }
+        )
         .build()
     val scanner = GmsDocumentScanning.getClient(scannerOptions)
     val scannerLauncher = rememberLauncherForActivityResult(
@@ -197,32 +234,21 @@ fun DocumentsScreen(
                         val pdfUri = result.pdf?.uri
                         if (pdfUri != null) {
                             uploadFile(localContext, pdfUri, selectedDocumentType, documentTypes, uploadService, isScanned = true)
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar("Scan and upload successful")
-                            }
-                            // Reload file list
+                            snackbarHostState.showSnackbar("Scan and upload successful")
                             loadFiles()
                         } else {
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar("Failed to scan document")
-                            }
+                            snackbarHostState.showSnackbar("Failed to scan document")
                             Timber.tag("DocumentsScreen").e("Scanner failed: No PDF URI")
                         }
                     } catch (e: HttpException) {
                         Timber.tag("DocumentsScreen").e(e, "Upload failed: HTTP ${e.code()} ${e.message()}")
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar("Upload failed: HTTP ${e.code()} ${e.message()}")
-                        }
+                        snackbarHostState.showSnackbar("Upload failed: HTTP ${e.code()} ${e.message()}")
                     } catch (e: Exception) {
                         Timber.tag("DocumentsScreen").e(e, "Upload failed: ${e.message}")
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar("Upload failed: ${e.message ?: "Unknown error"}")
-                        }
+                        snackbarHostState.showSnackbar("Upload failed: ${e.message ?: "Unknown error"}")
                     } finally {
                         isUploading = false
                     }
-                } else {
-                    Timber.w("Scanner result is null or documentType=$selectedDocumentType")
                 }
             } else if (activityResult.resultCode == Activity.RESULT_CANCELED) {
                 snackbarHostState.showSnackbar("Scan cancelled")
@@ -233,7 +259,6 @@ fun DocumentsScreen(
         }
     }
 
-    // Swipe-to-refresh state
     val refreshState = rememberPullToRefreshState()
 
     Scaffold(
@@ -247,10 +272,8 @@ fun DocumentsScreen(
             verticalArrangement = Arrangement.Top,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Upload Section
-            Box(
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            // Document type dropdown
+            Box(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = selectedDocumentType,
                     onValueChange = { },
@@ -279,7 +302,7 @@ fun DocumentsScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .offset(y = 8.dp) // Slight offset to avoid clipping
+                        .offset(y = 8.dp)
                 ) {
                     documentTypes.forEach { (type, _) ->
                         DropdownMenuItem(
@@ -288,7 +311,7 @@ fun DocumentsScreen(
                                 selectedDocumentType = type
                                 expanded = false
                                 focusManager.clearFocus()
-                                Timber.d("DocumentsScreen: Selected document type: $type, expanded=$expanded")
+                                Timber.d("DocumentsScreen: Selected document type: $type")
                             }
                         )
                     }
@@ -297,7 +320,7 @@ fun DocumentsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Buttons in a Row (50:50)
+            // Scan + Upload buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -308,10 +331,9 @@ fun DocumentsScreen(
                             coroutineScope.launch {
                                 snackbarHostState.showSnackbar("Please select a document type")
                             }
-                            Timber.w("Scan failed: No document type selected")
                         } else {
                             val token = PrefsHelper.getToken(localContext)
-                            if (token?.isEmpty() != false) {
+                            if (token.isNullOrEmpty()) {
                                 coroutineScope.launch {
                                     snackbarHostState.showSnackbar("Please log in to scan documents")
                                     navController.navigate("login") {
@@ -319,7 +341,6 @@ fun DocumentsScreen(
                                         launchSingleTop = true
                                     }
                                 }
-                                Timber.w("Scan failed: No valid JWT")
                             } else {
                                 coroutineScope.launch {
                                     try {
@@ -337,15 +358,10 @@ fun DocumentsScreen(
                                                     }
                                                 }
                                         } else {
-                                            coroutineScope.launch {
-                                                snackbarHostState.showSnackbar("Activity context required to start scanner")
-                                            }
-                                            Timber.tag("DocumentsScreen").e("Scan failed: No activity context")
+                                            snackbarHostState.showSnackbar("Activity context required to start scanner")
                                         }
                                     } catch (e: Exception) {
-                                        coroutineScope.launch {
-                                            snackbarHostState.showSnackbar("Scanner error: ${e.message ?: "Unknown error"}")
-                                        }
+                                        snackbarHostState.showSnackbar("Scanner error: ${e.message ?: "Unknown error"}")
                                         Timber.tag("DocumentsScreen").e(e, "Scanner error")
                                     }
                                 }
@@ -354,11 +370,10 @@ fun DocumentsScreen(
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 4.dp),
-                    content = {
-                        Text("Scan Document")
-                    }
-                )
+                        .padding(end = 4.dp)
+                ) {
+                    Text("Scan Document")
+                }
 
                 Button(
                     onClick = {
@@ -366,10 +381,9 @@ fun DocumentsScreen(
                             coroutineScope.launch {
                                 snackbarHostState.showSnackbar("Please select a document type")
                             }
-                            Timber.w("Upload failed: No document type selected")
                         } else {
                             val token = PrefsHelper.getToken(localContext)
-                            if (token?.isEmpty() != false) {
+                            if (token.isNullOrEmpty()) {
                                 coroutineScope.launch {
                                     snackbarHostState.showSnackbar("Please log in to upload documents")
                                     navController.navigate("login") {
@@ -377,29 +391,25 @@ fun DocumentsScreen(
                                         launchSingleTop = true
                                     }
                                 }
-                                Timber.w("Upload failed: No valid JWT")
                             } else {
-                                filePicker.launch("application/pdf,image/jpeg,image/png")
+                                showUploadChoice = true
                             }
                         }
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .padding(start = 4.dp),
-                    content = {
-                        Text("Upload Document")
-                    }
-                )
+                        .padding(start = 4.dp)
+                ) {
+                    Text("Upload Document")
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // File List Section
+            // File list
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
-                onRefresh = {
-                    loadFiles()
-                },
+                onRefresh = { loadFiles() },
                 state = refreshState,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -507,6 +517,106 @@ fun DocumentsScreen(
             }
         }
     }
+
+    // Upload choice dialog (PDF vs Photo)
+    if (showUploadChoice) {
+        AlertDialog(
+            onDismissRequest = { showUploadChoice = false },
+            title = { Text("Upload Document") },
+            text = { Text("Choose a PDF file or select a photo (it will be converted to PDF)") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showUploadChoice = false
+                    pdfPicker.launch("application/pdf")
+                }) { Text("PDF") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showUploadChoice = false
+                    photoPicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }) { Text("Photo") }
+            }
+        )
+    }
+}
+
+/**
+ * Converts a selected image URI into a single-page PDF file in the app cache.
+ * Returns the generated File, or null on failure.
+ */
+private fun imageUriToPdfFile(context: Context, imageUri: Uri): File? {
+    return try {
+        val bitmap = context.contentResolver.openInputStream(imageUri)?.use { stream ->
+            BitmapFactory.decodeStream(stream)
+        } ?: return null
+
+        // Scale down very large images to keep PDF size reasonable
+        val maxDim = 2000
+        val scaled: Bitmap = if (bitmap.width > maxDim || bitmap.height > maxDim) {
+            val scale = maxDim.toFloat() / maxOf(bitmap.width, bitmap.height)
+            Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt().coerceAtLeast(1),
+                (bitmap.height * scale).toInt().coerceAtLeast(1),
+                true
+            ).also { if (it != bitmap) bitmap.recycle() }
+        } else {
+            bitmap
+        }
+
+        val pdfDocument = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(scaled.width, scaled.height, 1).create()
+        val page = pdfDocument.startPage(pageInfo)
+        page.canvas.drawBitmap(scaled, 0f, 0f, null)
+        pdfDocument.finishPage(page)
+
+        val pdfFile = File(context.cacheDir, "photo_${System.currentTimeMillis()}.pdf")
+        pdfFile.outputStream().use { out -> pdfDocument.writeTo(out) }
+        pdfDocument.close()
+        scaled.recycle()
+
+        pdfFile
+    } catch (e: Exception) {
+        Timber.tag("DocumentsScreen").e(e, "Failed to convert image to PDF")
+        null
+    }
+}
+
+/**
+ * Uploads a file that is already a local File (used for the photo→PDF path).
+ */
+private suspend fun uploadFileFromLocalFile(
+    context: Context,
+    localFile: File,
+    docType: String,
+    docTypes: List<Pair<String, String>>,
+    uploadService: UploadService
+) {
+    val (givenName, surname) = PrefsHelper.getWorkerDetails(context)
+    val capitalizedGivenName = givenName.split(" ").joinToString(" ") { it.lowercase().replaceFirstChar { c -> c.uppercaseChar() } }
+    val capitalizedSurname = surname.split(" ").joinToString(" ") { it.lowercase().replaceFirstChar { c -> c.uppercaseChar() } }
+    val code = docTypes.find { it.first == docType }?.second ?: run {
+        Timber.tag("DocumentsScreen").e("Invalid docType %s", docType)
+        return
+    }
+    val fileName = "$capitalizedGivenName $capitalizedSurname - $code.pdf"
+
+    val contentType = "application/pdf".toMediaType()
+    val requestFile = localFile.asRequestBody(contentType)
+    val body = MultipartBody.Part.createFormData("file", fileName, requestFile)
+    val token = PrefsHelper.getToken(context)
+
+    try {
+        uploadService.uploadFile("Bearer $token", body)
+    } catch (e: HttpException) {
+        Timber.tag("DocumentsScreen").e(e, "Upload failed: HTTP")
+        val errorBody = e.response()?.errorBody()?.string()
+        throw HttpException(e.response()!!).apply {
+            initCause(Exception("HTTP ${e.code()}: ${errorBody ?: e.message()}"))
+        }
+    }
 }
 
 private suspend fun uploadFile(
@@ -547,6 +657,9 @@ private suspend fun uploadFile(
             tempFile.outputStream().use { output ->
                 input.copyTo(output)
             }
+        } ?: run {
+            Timber.tag("DocumentsScreen").e("Could not open input stream for uri")
+            return
         }
     } catch (e: Exception) {
         Timber.tag("DocumentsScreen").e(e, "File copy failed")
@@ -562,13 +675,11 @@ private suspend fun uploadFile(
     val body = MultipartBody.Part.createFormData("file", fileName, requestFile)
     val token = PrefsHelper.getToken(context)
     try {
-        val response = uploadService.uploadFile("Bearer $token", body)
+        uploadService.uploadFile("Bearer $token", body)
     } catch (e: HttpException) {
         Timber.tag("DocumentsScreen").e(e, "Upload failed: HTTP")
         val errorBody = e.response()?.errorBody()?.string()
         throw HttpException(e.response()!!).apply { initCause(Exception("HTTP ${e.code()}: ${errorBody ?: e.message()}")) }
-    } catch (e: Exception) {
-        throw e
     }
 }
 

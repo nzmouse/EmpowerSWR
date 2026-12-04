@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Flight
@@ -35,6 +36,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -301,6 +303,7 @@ fun NavigationSetup(viewModel: EmpowerViewModel, downloadCompleteFlow: SharedFlo
     var showFeedbackDialog by remember { mutableStateOf(false) }
     var feedbackText by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
+    val chatHasUnread by viewModel.chatHasUnread.collectAsState()
 
     // Wait until NavHost has attached the graph. On first composition
     // currentDestination is null and graph.startDestinationId would crash.
@@ -323,7 +326,13 @@ fun NavigationSetup(viewModel: EmpowerViewModel, downloadCompleteFlow: SharedFlo
             }
         }
     }
-
+    LaunchedEffect(token) {
+        if (token == null) return@LaunchedEffect
+        while (true) {
+            viewModel.checkChatUnread(context)
+            delay(15_000)
+        }
+    }
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
@@ -462,6 +471,32 @@ fun NavigationSetup(viewModel: EmpowerViewModel, downloadCompleteFlow: SharedFlo
                 },
                 actions = {
                     if (token != null) {
+                        IconButton(onClick = {
+                            navController.navigate("chat") {
+                                popUpTo(ROUTE_HOME) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = false
+                            }
+                        }) {
+                            BadgedBox(
+                                badge = {
+                                    if (chatHasUnread) {
+                                        Badge(
+                                            modifier = Modifier.size(16.dp),
+                                            containerColor = Color(0xFFFF0000),
+                                            contentColor = Color.White
+                                        )
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Chat,
+                                    contentDescription = "Ask Empower",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+
                         IconButton(onClick = { showFeedbackDialog = true }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Comment,
@@ -623,6 +658,13 @@ fun NavigationSetup(viewModel: EmpowerViewModel, downloadCompleteFlow: SharedFlo
             }
             composable(ROUTE_FORGOT) {
                 ForgotCredentialsScreen(viewModel = viewModel, navController = navController)
+            }
+            composable("chat") {
+                ChatScreen(
+                    viewModel = viewModel,
+                    context = LocalContext.current,
+                    navController = navController
+                )
             }
         }
     }

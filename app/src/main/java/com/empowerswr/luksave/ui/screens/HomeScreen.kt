@@ -1119,14 +1119,22 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        // ==================== NATIONAL ID CARD (NID Number + Expiry) ====================
+                        // ==================== NATIONAL ID + BIRTH CERTIFICATE UPLOADS ====================
+// NID missing if no t_nid row for this worker OR t_nid.nidExpiry < today.
+// BC missing if t_irdDocs.ird_BC = 0.
+// Backend worker-details response should expose these (e.g. nidExpiry, irdBC).
                         workerDetails?.let { worker ->
-                            val hasNID = !worker.nid.isNullOrBlank()
-                            val hasExpiry = !worker.NIDExp.isNullOrBlank() && worker.NIDExp != "0000-00-00"
-                            val isExpired = hasExpiry && isNIDExpired(worker.NIDExp)
+                            val nidExpiry = worker.nidExpiry  // or worker.nidExpiry once API returns it from t_nid
+                            val hasValidNid = !nidExpiry.isNullOrBlank() &&
+                                    nidExpiry != "0000-00-00" &&
+                                    !isNIDExpired(nidExpiry)
+                            // TODO: replace with real field from API (t_irdDocs.ird_BC)
+                            val hasBC = (worker.irdBC ?: 0) != 0   // assume 0 = missing; adjust when model is updated
 
-                            // 1. Missing NID → Show full card (NID + Expiry)
-                            if (!hasNID) {
+                            val needsNidUpload = !hasValidNid
+                            val needsBcUpload = !hasBC
+
+                            if (needsNidUpload || needsBcUpload) {
                                 val taskDark = isSystemInDarkTheme()
                                 Card(
                                     modifier = Modifier
@@ -1155,143 +1163,50 @@ fun HomeScreen(
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
-                                            text = "National ID Card",
+                                            text = "Documents we i mas kam",
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = if (taskDark) TaskTitleDark else TaskTitleLight
                                         )
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Text(
-                                            text = "Putum namba mo expiry date blong National ID kad blong yu. I helpem mifala konfaemem yu, mo helpem resetem PIN.",
+                                            text = "Plis uploadem dokumen we i soemaot belo. " +
+                                                    "I helpem yu blong komplaens.",
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = if (taskDark) Color(0xFFFFF8E1) else Color(0xFF3E2723)
+                                            color = if (taskDark) Color(0xFFFFF8E1) else Color(0xFF3E2723),
+                                            textAlign = TextAlign.Center
                                         )
 
                                         Spacer(modifier = Modifier.height(16.dp))
 
-                                        OutlinedTextField(
-                                            value = nidInput,
-                                            onValueChange = { if (it.matches(Regex("^\\d*$"))) nidInput = it },
-                                            label = { Text("National ID Card Number (NIN)") },
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-
-                                        Spacer(modifier = Modifier.height(12.dp))
-
-                                        OutlinedTextField(
-                                            value = nidExpInput,
-                                            onValueChange = { newValue ->
-                                                // Allow digits, letters (for month names), spaces, /, -, and limit length
-                                                if (newValue.matches(Regex("^[\\dA-Za-z\\s/.,-]{0,22}$"))) {
-                                                    nidExpInput = newValue
-                                                }
-                                            },
-                                            label = { Text("Expiry Date (e.g. 31/12/2028 or 31 Dec 2028)") },
-                                            placeholder = { Text("31 Dec 2028") },
-                                            // Ascii, not Text: Text keeps the number pad after the NID field on many phones.
-                                            keyboardOptions = KeyboardOptions(
-                                                capitalization = KeyboardCapitalization.Words,
-                                                keyboardType = KeyboardType.Ascii,
-                                                imeAction = ImeAction.Done
-                                            ),
-                                            singleLine = true,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-
-                                        Spacer(modifier = Modifier.height(16.dp))
-
-                                        Button(
-                                            onClick = {
-                                                if (!hasNID) saveNIDAndExpiry()
-                                                else saveNIDExpiryOnly()
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            enabled = (hasNID || nidInput.length >= 4) &&
-                                                    normaliseDate(nidExpInput) != null &&
-                                                    !isSavingNID,
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = if (taskDark) TaskButtonDark else TaskButtonLight,
-                                                contentColor = Color.White
-                                            )
-                                        ) {
-                                            if (isSavingNID) {
-                                                CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                                            } else {
-                                                Text(if (!hasNID) "Save NID & Expiry Date" else "Update Expiry Date")
+                                        if (needsNidUpload) {
+                                            Button(
+                                                onClick = {
+                                                    navController.navigate("documents")
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (taskDark) TaskButtonDark else TaskButtonLight,
+                                                    contentColor = Color.White
+                                                )
+                                            ) {
+                                                Text("Upload National ID Card")
                                             }
+                                            if (needsBcUpload) Spacer(modifier = Modifier.height(8.dp))
                                         }
-                                    }
-                                }
-                            }
-                            // 2. Has NID but expired → Show warning + expiry update only
-                            else if (isExpired) {
-                                Card(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 8.dp)
-                                        .border(3.dp, MaterialTheme.colorScheme.error, MaterialTheme.shapes.medium),
-                                    elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(16.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(
-                                            text = "YU MAS MEKEM",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = "National ID blong yu i expaia finis!",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            text = "Plis putum niu expiry date blong National ID kad blong yu.",
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
 
-                                        Spacer(modifier = Modifier.height(16.dp))
-
-                                        // Improved Expiry Input - accepts dd/mm/yyyy, dd-mm-yyyy, dd mmm yyyy
-                                        OutlinedTextField(
-                                            value = nidExpInput,
-                                            onValueChange = { newValue ->
-                                                if (newValue.matches(Regex("^[\\dA-Za-z\\s/.,-]{0,22}$"))) {
-                                                    nidExpInput = newValue
-                                                }
-                                            },
-                                            label = { Text("Niu Expiry Date") },
-                                            placeholder = { Text("31 Dec 2028") },
-                                            keyboardOptions = KeyboardOptions(
-                                                capitalization = KeyboardCapitalization.Words,
-                                                keyboardType = KeyboardType.Ascii,
-                                                imeAction = ImeAction.Done
-                                            ),
-                                            singleLine = true,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-
-                                        Spacer(modifier = Modifier.height(16.dp))
-
-                                        Button(
-                                            onClick = { saveNIDExpiryOnly() },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            enabled = normaliseDate(nidExpInput) != null && !isSavingNID
-                                        ) {
-                                            if (isSavingNID) {
-                                                CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                                            } else {
-                                                Text("Update Expiry Date")
+                                        if (needsBcUpload) {
+                                            Button(
+                                                onClick = {
+                                                    navController.navigate("documents")
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (taskDark) TaskButtonDark else TaskButtonLight,
+                                                    contentColor = Color.White
+                                                )
+                                            ) {
+                                                Text("Upload Birth Certificate")
                                             }
                                         }
                                     }
@@ -1934,7 +1849,18 @@ fun HomeScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-// Logout button (unchanged)
+                    // Chat Button
+
+                    Button(
+                        onClick = { navController.navigate("chat") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                    ) {
+                        Text("Ask Empower")
+                    }
+
+                    // Logout button (unchanged)
                     Button(
                         onClick = {
                             coroutineScope.launch {

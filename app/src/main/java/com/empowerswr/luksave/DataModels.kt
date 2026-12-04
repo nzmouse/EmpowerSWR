@@ -5,7 +5,11 @@ import java.util.Date
 
 data class RegistrationRequest(val passport: String, val surname: String, val username: String, val pin: String)
 data class RegistrationResponse(val token: String, val workerId: String, val expiry: Long)
-data class LoginRequest(val workerIdOrUsername: String, val pin: String)
+data class LoginRequest(
+    val workerIdOrUsername: String,
+    val pin: String,
+    val version: String
+)
 
 data class LoginResponse(
     val token: String,
@@ -46,6 +50,13 @@ data class WorkerResponse(
     val nid: String? = null,
     val NIDExp: String? = null,
     val secretQuestion: String? = null,
+    val irdBC: Int? = null,
+    val nidExpiry: String? = null,
+    val nidNo: String? = null,
+    val nidAddress: String? = null,
+    val nidAreaCouncil: String? = null,
+    val homeAreaCouncil: String? = null,
+    val residentialAreaCouncil: String? = null,
     @SerializedName("emedDate") val emedDate: String? = null,
 )
 data class HistoryResponse(
@@ -287,3 +298,46 @@ data class MedicalClinic(
     val lng: Double,
     val preferred: String = ""
 )
+
+// AI Chat data classes
+data class ChatUser(
+    val id: Long,
+    val worker_id: Long?,
+    val name: String,
+    val role: String
+)
+data class ChatThread(
+    val id: Long,
+    val title: String,
+    val created_at: Long,
+    val updated_at: Long,
+    val last: String?,
+    val thread_type: String? = null,
+    val member_count: Int? = null
+)
+data class ChatMessage(
+    val id: Long,
+    val thread_id: Long,
+    val sender: String,
+    val sender_name: String,
+    val body: String,
+    val created_at: Long,
+    val reply_to_message_id: Long?,
+    val reactions: List<ChatReaction>? = emptyList()
+)
+data class ChatReaction(
+    val emoji: String,
+    val count: Int,
+    val mine: Boolean
+)
+data class ChatPollResponse(
+    val messages: List<ChatMessage>,
+    val typing: Boolean,
+    val awaiting_reply: Boolean
+)
+data class CreateThreadRequest(val title: String)
+data class SendMessageRequest(
+    val body: String,
+    val reply_to_message_id: Long? = null
+)
+data class ReactionRequest(val emoji: String)

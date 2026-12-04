@@ -51,6 +51,8 @@ fun formatDate(dateString: String?): String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 
+
+
 fun WorkerDetailsScreen(
     viewModel: EmpowerViewModel,
     context: Context,
@@ -363,6 +365,10 @@ fun WorkerDetailsScreen(
                                 text = "Island: ${worker.homeIsland ?: "N/A"}",
                                 style = MaterialTheme.typography.bodyLarge
                             )
+                            Text(
+                                text = "Area Council: ${worker.homeAreaCouncil ?: "—"}",
+                                style = MaterialTheme.typography.bodyLarge
+                            )
                         }
                     }
 
@@ -381,6 +387,7 @@ fun WorkerDetailsScreen(
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
+
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
                                 text = "Address: ${worker.residentialAddress ?: "N/A"}",
@@ -388,6 +395,10 @@ fun WorkerDetailsScreen(
                             )
                             Text(
                                 text = "Island: ${worker.residentialIsland ?: "N/A"}",
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                text = "Area Council: ${worker.residentialAreaCouncil ?: "—"}",
                                 style = MaterialTheme.typography.bodyLarge
                             )
                         }
@@ -487,7 +498,7 @@ fun WorkerDetailsScreen(
                         }
                     }
 
-                    // ==================== NATIONAL ID CARD WITH EXPIRY ====================
+                    // ==================== NATIONAL ID CARD ====================
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -505,91 +516,52 @@ fun WorkerDetailsScreen(
                             )
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            if (!worker.nid.isNullOrEmpty()) {
+                            val nidExpiry = worker.nidExpiry
+                            val hasValidNid = !nidExpiry.isNullOrBlank() &&
+                                    nidExpiry != "0000-00-00" &&
+                                    !isNIDExpired(nidExpiry)
+
+                            if (hasValidNid) {
+                                // Valid active NID – show details
                                 Text(
-                                    text = "National ID Number: ${worker.nid}",
+                                    text = "National ID Number: ${worker.nidNo ?: "—"}",
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Address: ${worker.nidAddress ?: "—"}",
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Area Council: ${worker.nidAreaCouncil ?: "—"}",
                                     style = MaterialTheme.typography.bodyLarge
                                 )
 
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                val expiryDate = worker.NIDExp ?: "0000-00-00"
-
-                                if (expiryDate == "0000-00-00" || expiryDate.isEmpty()) {
-                                    // Expiry NOT SET
-                                    Text(
-                                        text = "National ID Expiry Date: NOT SET",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.error,
-                                        fontWeight = FontWeight.Bold
-                                    )
-
-                                    Spacer(modifier = Modifier.height(12.dp))
-
-                                    Text(
-                                        text = "Plis putum expiry date blong National ID kad blong yu",
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-
-                                    Spacer(modifier = Modifier.height(12.dp))
-
-                                    OutlinedTextField(
-                                        value = nidExpInput,
-                                        onValueChange = { newValue ->
-                                            if (newValue.matches(Regex("^\\d{0,4}(-\\d{0,2})?(-\\d{0,2})?$"))) {
-                                                nidExpInput = newValue
-                                            }
-                                        },
-                                        label = { Text("Expiry Date (YYYY-MM-DD)") },
-                                        placeholder = { Text("yyyy-mm-dd") },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-
-                                    Spacer(modifier = Modifier.height(12.dp))
-
-                                    Button(
-                                        onClick = { saveNIDExpiry() },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        enabled = nidExpInput.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) && !isSavingNIDExp
-                                    ) {
-                                        if (isSavingNIDExp) {
-                                            CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                                        } else {
-                                            Text("Save Expiry Date")
-                                        }
-                                    }
-                                } else {
-                                    // Expiry exists - check if expired
-                                    val isExpired = try {
-                                        val today = java.time.LocalDate.now()
-                                        val expDate = java.time.LocalDate.parse(expiryDate)
-                                        expDate.isBefore(today)
-                                    } catch (e: Exception) {
-                                        false
-                                    }
-
-                                    Text(
-                                        text = "Expiry Date: ${formatDate(expiryDate)}",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = if (isExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = if (isExpired) FontWeight.Bold else FontWeight.Normal
-                                    )
-
-                                    if (isExpired) {
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            text = "⚠️ National ID blong yu i expaia finis!\nPlis renewim kwiktaem.",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.error,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            } else {
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "No National ID Card Recorded",
+                                    text = "Expiry: ${formatDate(nidExpiry)}",
                                     style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                // Missing or expired
+                                val message = if (nidExpiry.isNullOrBlank() || nidExpiry == "0000-00-00") {
+                                    "No active National ID on file"
+                                } else {
+                                    "National ID has expired"
+                                }
+
+                                Text(
+                                    text = message,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Plis uploadem niu National ID Card long Documents screen.",
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -788,5 +760,15 @@ fun WorkerDetailsScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+}
+fun isNIDExpired(expiryDate: String?): Boolean {
+    if (expiryDate == null || expiryDate == "0000-00-00" || expiryDate.isEmpty()) return false
+    return try {
+        val today = java.time.LocalDate.now()
+        val exp = java.time.LocalDate.parse(expiryDate)
+        exp.isBefore(today)
+    } catch (e: Exception) {
+        false
     }
 }

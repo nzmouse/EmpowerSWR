@@ -96,4 +96,16 @@ object PrefsHelper {
         val prefs = context.getSharedPreferences("EmpowerPrefs", Context.MODE_PRIVATE)
         return prefs.getString("username", null)
     }
+
+    fun saveChatLastSeen(context: Context, epochSeconds: Long) {
+        context.getSharedPreferences("EmpowerSWRPrefs", Context.MODE_PRIVATE)
+            .edit()
+            .putLong("chat_last_seen", epochSeconds)
+            .apply()
+    }
+    fun getChatLastSeen(context: Context): Long {
+        return context.getSharedPreferences("EmpowerSWRPrefs", Context.MODE_PRIVATE)
+            .getLong("chat_last_seen", 0L)
+    }
+
 }

@@ -39,6 +39,9 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.content.ContextCompat.getSystemService
 import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.tasks.await
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -123,11 +126,184 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         .build()
     private val api = retrofit.create(EmpowerApi::class.java)
 
+    // AI chat client
+    private val chatClient = client.newBuilder()
+        .addInterceptor { chain ->
+            val token = _token.value.orEmpty()
+            chain.proceed(
+                chain.request().newBuilder()
+                    .header("Authorization", "Bearer $token")
+                    .header("Accept", "application/json")
+                    .build()
+            )
+        }
+        .build()
+    private val chatRetrofit = Retrofit.Builder()
+        .baseUrl("https://chat.db.empowerswr.com/")
+        .client(chatClient)
+        .addConverterFactory(GsonConverterFactory.create())
+        .build()
+    private val chatApi = chatRetrofit.create(ChatApi::class.java)
+
+    private val _chatMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
+    val chatMessages: StateFlow<List<ChatMessage>> = _chatMessages.asStateFlow()
+    private val _chatThreadId = MutableStateFlow<Long?>(null)
+    val chatThreadId: StateFlow<Long?> = _chatThreadId.asStateFlow()
+    private val _chatThreads = MutableStateFlow<List<ChatThread>>(emptyList())
+    val chatThreads: StateFlow<List<ChatThread>> = _chatThreads.asStateFlow()
+    private val _chatListReady = MutableStateFlow(false)
+    val chatListReady: StateFlow<Boolean> = _chatListReady.asStateFlow()
+    private val _chatTyping = MutableStateFlow(false)
+    val chatTyping: StateFlow<Boolean> = _chatTyping.asStateFlow()
+    private val _chatError = MutableStateFlow<String?>(null)
+    val chatError: StateFlow<String?> = _chatError.asStateFlow()
+    private var chatPollJob: Job? = null
+    fun loadChat(context: Context) {
+        viewModelScope.launch {
+            try {
+                // Load the inbox list only. Do not auto-open the first thread:
+                // after rooms were added, first() is often a room, which hid Empower Assistant.
+                _chatThreads.value = chatApi.threads()
+                _chatError.value = null
+                _chatListReady.value = true
+                val openId = _chatThreadId.value
+                if (openId != null) {
+                    _chatMessages.value = chatApi.messages("/threads/$openId/messages")
+                    markChatRead(context)
+                    startChatPolling()
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "Chat load failed")
+                _chatListReady.value = true
+                _chatError.value = "Chat failed: ${e.message}"
+            }
+        }
+    }
+    fun openChatThread(context: Context, threadId: Long) {
+        viewModelScope.launch {
+            try {
+                stopChatPolling()
+                _chatThreadId.value = threadId
+                _chatMessages.value = emptyList()
+                _chatTyping.value = false
+                _chatError.value = null
+                _chatMessages.value = chatApi.messages("/threads/$threadId/messages")
+                markChatRead(context)
+                startChatPolling()
+            } catch (e: Exception) {
+                Timber.e(e, "Chat open failed")
+                _chatError.value = "Chat failed: ${e.message}"
+            }
+        }
+    }
+    fun closeChatThread(context: Context) {
+        markChatRead(context)
+        stopChatPolling()
+        _chatThreadId.value = null
+        _chatMessages.value = emptyList()
+        _chatTyping.value = false
+        _chatError.value = null
+        loadChat(context)
+    }
+    fun sendChatMessage(text: String) {
+        val body = text.trim()
+        val threadId = _chatThreadId.value ?: return
+        if (body.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val sent = chatApi.sendMessage(
+                    "/threads/$threadId/messages",
+                    SendMessageRequest(body)
+                )
+                _chatMessages.value = mergeMessages(_chatMessages.value, listOf(sent))
+                _chatError.value = null
+            } catch (e: HttpException) {
+                Timber.e(e, "Chat send failed")
+                _chatError.value = httpErrorMessage(e) ?: "Could not send: ${e.message}"
+            } catch (e: Exception) {
+                Timber.e(e, "Chat send failed")
+                _chatError.value = "Could not send: ${e.message}"
+            }
+        }
+    }
+    private fun httpErrorMessage(e: HttpException): String? {
+        return try {
+            val raw = e.response()?.errorBody()?.string().orEmpty()
+            val msg = JSONObject(raw).optString("message")
+            msg.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+    fun startChatPolling() {
+        if (chatPollJob?.isActive == true) return
+        chatPollJob = viewModelScope.launch {
+            while (isActive) {
+                pollChat()
+                delay(2500)
+            }
+        }
+    }
+    fun stopChatPolling() {
+        chatPollJob?.cancel()
+        chatPollJob = null
+    }
+    private suspend fun pollChat() {
+        val threadId = _chatThreadId.value ?: return
+        try {
+            val after = _chatMessages.value.lastOrNull()?.id ?: 0L
+            val result = chatApi.poll("/threads/$threadId/poll", after = after)
+            if (result.messages.isNotEmpty()) {
+                _chatMessages.value = mergeMessages(_chatMessages.value, result.messages)
+            }
+            _chatTyping.value = result.typing
+        } catch (e: Exception) {
+            Timber.e(e, "Chat poll failed")
+        }
+    }
+    private fun mergeMessages(
+        existing: List<ChatMessage>,
+        incoming: List<ChatMessage>
+    ): List<ChatMessage> {
+        return (existing + incoming).distinctBy { it.id }.sortedBy { it.id }
+    }
+
+    private val _chatHasUnread = MutableStateFlow(false)
+    val chatHasUnread: StateFlow<Boolean> = _chatHasUnread.asStateFlow()
+    fun checkChatUnread(context: Context) {
+        viewModelScope.launch {
+            try {
+                val lastSeen = PrefsHelper.getChatLastSeen(context)
+                val threads = chatApi.threads()
+                var unread = false
+                for (thread in threads) {
+                    if (thread.updated_at <= lastSeen) continue
+                    val msgs = chatApi.messages("/threads/${thread.id}/messages")
+                    val last = msgs.lastOrNull()
+                    if (last != null && last.sender != "user" && last.created_at > lastSeen) {
+                        unread = true
+                        break
+                    }
+                }
+                _chatHasUnread.value = unread
+            } catch (e: Exception) {
+                Timber.e(e, "Chat unread check failed")
+            }
+        }
+    }
+    fun markChatRead(context: Context) {
+        val latest = _chatMessages.value.maxOfOrNull { it.created_at } ?: return
+        PrefsHelper.saveChatLastSeen(context, latest)
+        _chatHasUnread.value = false
+    }
+    // end chat functions and classes
+
     private val _showUsernamePrompt = mutableStateOf(false)
     val showUsernamePrompt: State<Boolean> get() = _showUsernamePrompt
 
     private val _loginComplete = mutableStateOf(false)
     val loginComplete: State<Boolean> get() = _loginComplete
+
 
     init {
         val savedToken = PrefsHelper.getToken(getApplication())
@@ -221,7 +397,11 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
     fun login(workerIdOrUsername: String, pin: String, context: Context) {
         viewModelScope.launch {
             try {
-                val request = LoginRequest(workerIdOrUsername, pin)
+                val request = LoginRequest(
+                    workerIdOrUsername,
+                    pin,
+                    installedVersion(context)
+                )
                 val loginResponse = api.login(request)
                 if (!isValidJwt(loginResponse.token)) {
                     throw IllegalStateException("Invalid JWT token received")
@@ -1235,6 +1415,17 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
             }
         }
     }
+    private fun installedVersion(context: Context): String {
+        return try {
+            context.packageManager
+                .getPackageInfo(context.packageName, 0)
+                .versionName
+                ?.take(10)
+                ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
     // Update National ID Expiry Date
     fun updateNIDExpiry(workerId: String, expiryDate: String, onResult: (Boolean, String) -> Unit) {
         viewModelScope.launch {
@@ -1523,6 +1714,7 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
             }
         }
     }
+
 }
 
 

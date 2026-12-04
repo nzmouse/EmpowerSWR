@@ -223,3 +223,39 @@ interface EmpowerApi {
 
 
 }
+
+interface ChatApi {
+    @GET("chat.php")
+    suspend fun me(
+        @Query("p") p: String = "/me"
+    ): ChatUser
+    @GET("chat.php")
+    suspend fun threads(
+        @Query("p") p: String = "/threads"
+    ): List<ChatThread>
+    @POST("chat.php")
+    suspend fun createThread(
+        @Query("p") p: String = "/threads",
+        @Body body: CreateThreadRequest
+    ): ChatThread
+    @GET("chat.php")
+    suspend fun messages(
+        @Query("p") p: String,
+        @Query("before") before: Long? = null
+    ): List<ChatMessage>
+    @POST("chat.php")
+    suspend fun sendMessage(
+        @Query("p") p: String,
+        @Body body: SendMessageRequest
+    ): ChatMessage
+    @GET("chat.php")
+    suspend fun poll(
+        @Query("p") p: String,
+        @Query("after") after: Long = 0
+    ): ChatPollResponse
+    @POST("chat.php")
+    suspend fun react(
+        @Query("p") p: String,
+        @Body body: ReactionRequest
+    ): List<ChatReaction>
+}
