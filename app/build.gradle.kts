@@ -21,15 +21,15 @@ android {
         applicationId = "com.empowerswr.luksave"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "3.0"
+        versionCode = 13
+        versionName = "4.0"
     }
     signingConfigs {
         create("release") {
             storeFile = file(properties["RELEASE_STORE_FILE"] as String? ?: "REMOVED")
-            storePassword = properties["RELEASE_STORE_PASSWORD"] as String? ?: "REMOVED"
+            storePassword = properties["RELEASE_STORE_PASSWORD"] as String? ?: ""
             keyAlias = properties["RELEASE_KEY_ALIAS"] as String? ?: "upload"
-            keyPassword = properties["RELEASE_KEY_PASSWORD"] as String? ?: "REMOVED"
+            keyPassword = properties["RELEASE_KEY_PASSWORD"] as String? ?: ""
         }
     }
     buildTypes {
@@ -37,6 +37,9 @@ android {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
         }
         debug {
             isDebuggable = true
