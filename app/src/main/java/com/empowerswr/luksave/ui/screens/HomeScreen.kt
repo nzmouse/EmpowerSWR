@@ -46,6 +46,8 @@ import androidx.navigation.NavController
 import com.empowerswr.luksave.MedicalClinic
 import com.empowerswr.luksave.EmpowerViewModel
 import com.empowerswr.luksave.PrefsHelper
+import com.empowerswr.luksave.ui.idphoto.IdPhotoPromptCard
+import com.empowerswr.luksave.ui.idphoto.WorkerFilesStore
 import com.empowerswr.luksave.findActivity
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationServices
@@ -168,6 +170,13 @@ fun HomeScreen(
     // Log screen usage
     LaunchedEffect(Unit) {
         Timber.i("ScreenUsage: HomeScreen displayed, workerId=${PrefsHelper.getWorkerId(context) ?: "unknown"}, timestamp=${System.currentTimeMillis()}")
+    }
+    val idPhotoRevision by WorkerFilesStore.revision.collectAsState()
+    val idPhotoFile by WorkerFilesStore.photo.collectAsState()
+    val idPhotoReady by WorkerFilesStore.ready.collectAsState()
+    LaunchedEffect(idPhotoRevision) {
+        runCatching { WorkerFilesStore.refresh(context) }
+            .onFailure { Timber.e(it, "HomeScreen: ID photo file list refresh failed") }
     }
     context.findEmpowerActivity() ?: run {
         throw IllegalStateException("HomeScreen must be called within a ComponentActivity")
@@ -767,6 +776,7 @@ fun HomeScreen(
                 coroutineScope.launch {
                     try {
                         isRefreshing = true
+                        runCatching { WorkerFilesStore.refresh(context) }
                         viewModel.fetchWorkerDetails(context) { error ->
                             if (error != null) {
                                 refreshError = error.message?.let { "Refresh failed: $it" } ?: "Refresh failed"
@@ -1119,28 +1129,8 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-                        ) {
-                            Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Foto blong ID", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "Tekem wan foto olsem paspot (35 × 45 mm) blong visa mo paspot.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                Button(
-                                    onClick = { navController.navigate("idPhoto") },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Foto blong ID / ID photo")
-                                }
-                            }
+                        if (idPhotoReady && !WorkerFilesStore.hideHomePrompt(idPhotoFile)) {
+                            IdPhotoPromptCard(onTake = { navController.navigate("idPhoto") })
                         }
                         // ==================== NATIONAL ID + BIRTH CERTIFICATE UPLOADS ====================
 // NID missing if no t_nid row for this worker OR t_nid.nidExpiry < today.

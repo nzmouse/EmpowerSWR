@@ -53,6 +53,11 @@ class IdPhotoSpecTest {
         return Triple(px, w, h)
     }
 
+    private fun gray(luma: Int): Int {
+        val y = luma.coerceIn(0, 255)
+        return (0xFF shl 24) or (y shl 16) or (y shl 8) or y
+    }
+
     @Test
     fun brightnessOnPlainSampleIsInRange() {
         val (px, _, _) = samplePlain()
@@ -115,6 +120,65 @@ class IdPhotoSpecTest {
         val bg = IdPhotoSpec.backgroundStats(px, w, h, rect(30, 25, 50, 55))
         val r = IdPhotoSpec.evaluate(1, IdPhotoSpec.FaceGeom(rect(30, 25, 50, 55)), w, h, 140.0, 200.0, bg)
         assertTrue("var=${bg.variance} ${r.checks}", r.checks.any { it.id == "background" && it.severity != IdPhotoSpec.Severity.PASS })
+    }
+
+    @Test
+    fun lightGreyBackgroundWithGradientPasses() {
+        val w = 200
+        val h = 240
+        val face = rect(70, 60, 130, 150)
+        val px = IntArray(w * h) { i ->
+            val x = i % w
+            val y = i / w
+            // Light grey around luma 120, with a smooth left-to-right and top-to-bottom falloff.
+            val yv = 120 + ((x - w / 2) * 40) / w + ((y - h / 2) * 24) / h
+            gray(yv)
+        }
+        for (y in face.top until face.bottom) for (x in face.left until face.right) {
+            px[y * w + x] = 0xFF886644.toInt()
+        }
+        // Dark shirt / shoulders below the chin must not be treated as background.
+        for (y in face.bottom until h) for (x in 40 until 160) {
+            px[y * w + x] = 0xFF223355.toInt()
+        }
+        val bg = IdPhotoSpec.backgroundStats(px, w, h, face)
+        val r = IdPhotoSpec.evaluate(1, IdPhotoSpec.FaceGeom(face), w, h, 130.0, 200.0, bg)
+        assertTrue(
+            "mean=${bg.mean} spread=${bg.variance} face=${bg.faceMean} sample=${bg.sample} ${r.checks}",
+            r.checks.any { it.id == "background" && it.severity == IdPhotoSpec.Severity.PASS }
+        )
+        assertTrue("expected light-grey mean around 120, got ${bg.mean}", bg.mean in 100.0..145.0)
+    }
+
+    @Test
+    fun whiteBackgroundPasses() {
+        val w = 160
+        val h = 200
+        val face = rect(50, 40, 110, 130)
+        val px = IntArray(w * h) { 0xFFFFFFFF.toInt() }
+        for (y in face.top until face.bottom) for (x in face.left until face.right) {
+            px[y * w + x] = 0xFF886644.toInt()
+        }
+        val bg = IdPhotoSpec.backgroundStats(px, w, h, face)
+        val r = IdPhotoSpec.evaluate(1, IdPhotoSpec.FaceGeom(face), w, h, 180.0, 200.0, bg)
+        assertTrue("mean=${bg.mean} spread=${bg.variance} ${r.checks}", r.checks.any { it.id == "background" && it.severity == IdPhotoSpec.Severity.PASS })
+    }
+
+    @Test
+    fun darkBackgroundWarns() {
+        val w = 160
+        val h = 200
+        val face = rect(50, 40, 110, 130)
+        val px = IntArray(w * h) { 0xFF303030.toInt() } // luma 48
+        for (y in face.top until face.bottom) for (x in face.left until face.right) {
+            px[y * w + x] = 0xFFC4A882.toInt() // lit face
+        }
+        val bg = IdPhotoSpec.backgroundStats(px, w, h, face)
+        val r = IdPhotoSpec.evaluate(1, IdPhotoSpec.FaceGeom(face), w, h, 120.0, 200.0, bg)
+        assertTrue("mean=${bg.mean} face=${bg.faceMean} ${r.checks}", r.checks.any {
+            it.id == "background" && it.severity == IdPhotoSpec.Severity.WARN && it.hintEn.contains("light background")
+        })
+        assertTrue("dark wall should be well under the floor, got ${bg.mean}", bg.mean < IdPhotoSpec.BG_LUMA_MIN)
     }
 
     @Test

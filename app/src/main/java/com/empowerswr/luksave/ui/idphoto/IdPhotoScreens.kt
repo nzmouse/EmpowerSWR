@@ -15,6 +15,8 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
@@ -42,7 +44,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -204,7 +206,11 @@ fun IdPhotoScreen(
                     scope.launch {
                         val outcome = withContext(Dispatchers.IO) { uploadIdPhoto(context, uploadService, f, meta) }
                         sending = false
-                        if (outcome == null) sentOk = true else {
+                        if (outcome == null) {
+                            sentOk = true
+                            WorkerFilesStore.markDirty()
+                            withContext(Dispatchers.IO) { WorkerFilesStore.refreshAfterUpload(context) }
+                        } else {
                             sentOk = false
                             sendError = outcome
                         }
@@ -378,7 +384,16 @@ private fun CameraPreview(
         val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
         val analysis = ImageAnalysis.Builder()
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-            .setTargetResolution(Size(480, 640))
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(
+                            Size(480, 640),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                        )
+                    )
+                    .build()
+            )
             .build()
         analysis.setAnalyzer(executor) { proxy ->
             val now = System.currentTimeMillis()

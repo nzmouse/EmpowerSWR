@@ -49,6 +49,16 @@ object IdPhotoCopy {
     const val GLASSES_NOTE_BI = "Tekem aot glas mo hat. (Hat i okei sapos i blong rilijen o dokta, be evri fes i mas so.)"
     const val GLASSES_NOTE_EN = "Take off glasses and hats. (A hat is OK for religious or medical reasons, but your whole face must show.)"
 
+    const val HOME_HINT_BI = "Tekem wan foto olsem paspot (35 × 45 mm) blong visa mo paspot."
+    const val HOME_HINT_EN = "Take a passport-style photo (35 × 45 mm) for visas and passports."
+    const val HOME_CTA = "Foto blong ID / ID photo"
+    const val RETAKE_UPDATE_BI = "Tekem bakegen / apdetem"
+    const val RETAKE_UPDATE_EN = "Retake / update"
+    const val CHECK_PHOTO_BI = "Jekem foto"
+    const val CHECK_PHOTO_EN = "Check photo"
+    const val COMPATIBLE_BI = "I stret blong visa mo paspot"
+    const val COMPATIBLE_EN = "Meets visa and passport photo rules"
+
     data class Tip(val good: Boolean, val titleBi: String, val titleEn: String, val art: Art)
     enum class Art { NEUTRAL, SMILE, EYES, GLASSES, HAT, LIGHT, SIDE, BACKGROUND, ONE_FACE, BLUR }
 

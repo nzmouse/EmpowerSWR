@@ -68,8 +68,15 @@ object IdPhotoSpec {
     const val LUMA_MIN = 70
     const val LUMA_MAX = 210
     const val BLUR_MIN = 45.0
-    const val BG_LUMA_MIN = 150
-    const val BG_VARIANCE_MAX = 900.0
+    /** Absolute floor for a "light" background. Light grey under phone auto-exposure is often 110–140. */
+    const val BG_LUMA_MIN = 95
+    /** Background may be this many luma points dimmer than the face and still count as "about as bright". */
+    const val BG_FACE_SLACK = 10.0
+    /**
+     * Max robust spread (interquartile range of luma after removing a smooth lighting plane).
+     * Only clearly busy backgrounds should exceed this; even falloff is ignored.
+     */
+    const val BG_VARIANCE_MAX = 32.0
 
     data class RectI(val left: Int, val top: Int, val right: Int, val bottom: Int) {
         val width: Int get() = (right - left).coerceAtLeast(0)
@@ -207,33 +214,208 @@ object IdPhotoSpec {
         return (sumSq / n) - mean * mean
     }
 
-    data class BgStats(val mean: Double, val variance: Double, val sample: Int)
+    data class BgStats(
+        val mean: Double,
+        /** Robust spread: IQR of luma residuals after a left-to-right / top-to-bottom plane fit. */
+        val variance: Double,
+        val sample: Int,
+        val faceMean: Double = 0.0
+    )
 
-    /** Luma of pixels around (outside) the face box, padded, used as a “plain light background” check. */
+    /**
+     * Plain-light background check. Samples only the bands above and beside the head
+     * (top corners and side strips above shoulder level), well clear of a generously
+     * expanded face box so hair is not treated as background. Clothing and shoulders
+     * below the chin are ignored. [pad] is a minimum clearance; hair padding is larger.
+     *
+     * [BgStats.variance] is the interquartile range of luma after subtracting a fitted
+     * lighting plane, so even falloff is not "busy". The brightness floor used in
+     * [evaluate] is [BG_LUMA_MIN], or about as bright as the face, whichever lets a
+     * plainly lit wall through. White still passes; the copy prefers light grey.
+     */
     fun backgroundStats(pixels: IntArray, width: Int, height: Int, face: RectI, pad: Int = 8): BgStats {
-        val inner = RectI(
-            (face.left - pad).coerceAtLeast(0),
-            (face.top - pad).coerceAtLeast(0),
-            (face.right + pad).coerceAtMost(width),
-            (face.bottom + pad).coerceAtMost(height)
+        if (width <= 0 || height <= 0 || pixels.size < width * height) return BgStats(0.0, 0.0, 0)
+        val faceH = face.height.coerceAtLeast(1)
+        val faceW = face.width.coerceAtLeast(1)
+        val padTop = (faceH * 0.35).toInt().coerceAtLeast(pad).coerceAtLeast(12)
+        val padSide = (faceW * 0.30).toInt().coerceAtLeast(pad).coerceAtLeast(12)
+        val padChin = (faceH * 0.08).toInt().coerceAtLeast((pad / 2).coerceAtLeast(2))
+        val exclude = RectI(
+            (face.left - padSide).coerceAtLeast(0),
+            (face.top - padTop).coerceAtLeast(0),
+            (face.right + padSide).coerceAtMost(width),
+            (face.bottom + padChin).coerceAtMost(height)
         )
+        val shoulderY = face.bottom.coerceIn(0, height)
+
+        val xs = ArrayList<Double>()
+        val ys = ArrayList<Double>()
+        val zs = ArrayList<Double>()
+        val area = width.toLong() * height
+        val stride = when {
+            area > 400_000L -> 3
+            area > 80_000L -> 2
+            else -> 1
+        }
         var sum = 0.0
-        var sumSq = 0.0
-        var n = 0
-        for (y in 0 until height) {
+        var y = 0
+        while (y < shoulderY) {
             val row = y * width
-            for (x in 0 until width) {
-                val inFace = x >= inner.left && x < inner.right && y >= inner.top && y < inner.bottom
-                if (inFace) continue
-                val yv = luma(pixels[row + x]).toDouble()
-                sum += yv
-                sumSq += yv * yv
+            var x = 0
+            while (x < width) {
+                val inHead = x >= exclude.left && x < exclude.right && y >= exclude.top && y < exclude.bottom
+                if (!inHead) {
+                    val z = luma(pixels[row + x]).toDouble()
+                    xs.add(x.toDouble())
+                    ys.add(y.toDouble())
+                    zs.add(z)
+                    sum += z
+                }
+                x += stride
+            }
+            y += stride
+        }
+        val n = zs.size
+        val mean = if (n == 0) 0.0 else sum / n
+        val spread = robustSpreadAfterPlane(xs, ys, zs)
+        val faceMean = faceMeanLuma(pixels, width, height, face)
+        return BgStats(mean, spread, n, faceMean)
+    }
+
+    /** Mean luma of the inner face box (inset so hair and edges are left out). */
+    fun faceMeanLuma(pixels: IntArray, width: Int, height: Int, face: RectI): Double {
+        if (width <= 0 || height <= 0 || pixels.size < width * height) return 0.0
+        val insetX = (face.width * 0.20).toInt().coerceAtLeast(1)
+        val insetY = (face.height * 0.20).toInt().coerceAtLeast(1)
+        val left = (face.left + insetX).coerceAtLeast(0)
+        val top = (face.top + insetY).coerceAtLeast(0)
+        val right = (face.right - insetX).coerceAtMost(width)
+        val bottom = (face.bottom - insetY).coerceAtMost(height)
+        if (right <= left || bottom <= top) {
+            var s = 0.0
+            var n = 0
+            for (y in face.top.coerceAtLeast(0) until face.bottom.coerceAtMost(height)) {
+                val row = y * width
+                for (x in face.left.coerceAtLeast(0) until face.right.coerceAtMost(width)) {
+                    s += luma(pixels[row + x])
+                    n++
+                }
+            }
+            return if (n == 0) 0.0 else s / n
+        }
+        var s = 0.0
+        var n = 0
+        for (y in top until bottom) {
+            val row = y * width
+            for (x in left until right) {
+                s += luma(pixels[row + x])
                 n++
             }
         }
-        if (n == 0) return BgStats(0.0, 0.0, 0)
-        val mean = sum / n
-        return BgStats(mean, (sumSq / n) - mean * mean, n)
+        return if (n == 0) 0.0 else s / n
+    }
+
+    /** IQR of residuals after fitting luma ≈ a + b·x + c·y. Falls back to raw IQR if the plane is degenerate. */
+    internal fun robustSpreadAfterPlane(xs: List<Double>, ys: List<Double>, zs: List<Double>): Double {
+        val n = zs.size
+        if (n == 0) return 0.0
+        if (n < 8) return interquartileRange(zs)
+        val plane = fitPlane(xs, ys, zs) ?: return interquartileRange(zs)
+        val (a, b, c) = plane
+        val residuals = ArrayList<Double>(n)
+        for (i in 0 until n) residuals.add(zs[i] - (a + b * xs[i] + c * ys[i]))
+        return interquartileRange(residuals)
+    }
+
+    internal fun interquartileRange(values: List<Double>): Double {
+        if (values.isEmpty()) return 0.0
+        val s = values.sorted()
+        return quantile(s, 0.75) - quantile(s, 0.25)
+    }
+
+    private fun quantile(sorted: List<Double>, p: Double): Double {
+        if (sorted.size == 1) return sorted[0]
+        val pos = p * (sorted.size - 1)
+        val i = pos.toInt().coerceIn(0, sorted.size - 2)
+        val f = pos - i
+        return sorted[i] * (1.0 - f) + sorted[i + 1] * f
+    }
+
+    /** Least-squares plane z ≈ a + b·x + c·y, or null if the samples are degenerate. */
+    private fun fitPlane(xs: List<Double>, ys: List<Double>, zs: List<Double>): Triple<Double, Double, Double>? {
+        val n = zs.size
+        if (n < 3) return null
+        var s = 0.0
+        var sx = 0.0
+        var sy = 0.0
+        var sxx = 0.0
+        var sxy = 0.0
+        var syy = 0.0
+        var sz = 0.0
+        var sxz = 0.0
+        var syz = 0.0
+        for (i in 0 until n) {
+            val x = xs[i]
+            val y = ys[i]
+            val z = zs[i]
+            s += 1.0
+            sx += x
+            sy += y
+            sxx += x * x
+            sxy += x * y
+            syy += y * y
+            sz += z
+            sxz += x * z
+            syz += y * z
+        }
+        val sol = solve3(
+            arrayOf(
+                doubleArrayOf(s, sx, sy),
+                doubleArrayOf(sx, sxx, sxy),
+                doubleArrayOf(sy, sxy, syy)
+            ),
+            doubleArrayOf(sz, sxz, syz)
+        ) ?: return null
+        return Triple(sol[0], sol[1], sol[2])
+    }
+
+    private fun solve3(src: Array<DoubleArray>, rhs: DoubleArray): DoubleArray? {
+        val m = Array(3) { i -> src[i].copyOf() }
+        val r = rhs.copyOf()
+        for (col in 0..2) {
+            var pivot = col
+            var best = kotlin.math.abs(m[col][col])
+            for (row in (col + 1)..2) {
+                val v = kotlin.math.abs(m[row][col])
+                if (v > best) {
+                    best = v
+                    pivot = row
+                }
+            }
+            if (best < 1e-9) return null
+            if (pivot != col) {
+                val tmp = m[col]
+                m[col] = m[pivot]
+                m[pivot] = tmp
+                val t = r[col]
+                r[col] = r[pivot]
+                r[pivot] = t
+            }
+            val div = m[col][col]
+            for (row in (col + 1)..2) {
+                val f = m[row][col] / div
+                for (j in col..2) m[row][j] -= f * m[col][j]
+                r[row] -= f * r[col]
+            }
+        }
+        val x = DoubleArray(3)
+        for (i in 2 downTo 0) {
+            var acc = r[i]
+            for (j in (i + 1)..2) acc -= m[i][j] * x[j]
+            if (kotlin.math.abs(m[i][i]) < 1e-9) return null
+            x[i] = acc / m[i][i]
+        }
+        return x
     }
 
     fun evaluate(
@@ -364,20 +546,22 @@ object IdPhotoSpec {
             ) else checks += Check("blur", Severity.PASS, "Foto i klia.", "The photo is sharp enough.", "lap=${"%.1f".format(blur)}")
         }
         if (bg != null && bg.sample > 50) {
+            val brightEnough = bg.mean >= BG_LUMA_MIN ||
+                (bg.faceMean > 0.0 && bg.mean >= bg.faceMean - BG_FACE_SLACK)
             when {
-                bg.mean < BG_LUMA_MIN -> checks += Check(
+                !brightEnough -> checks += Check(
                     "background", Severity.WARN,
                     "Stap long plen laet bakgraon (laet grey i best).",
                     "Stand in front of a plain light background (light grey is best).",
-                    "bgLuma=${"%.0f".format(bg.mean)}"
+                    "bgLuma=${"%.0f".format(bg.mean)} face=${"%.0f".format(bg.faceMean)}"
                 )
                 bg.variance > BG_VARIANCE_MAX -> checks += Check(
                     "background", Severity.WARN,
                     "Bakgraon i no plen. Movem ol samting, yusum wan laet wol.",
                     "The background is not plain. Clear objects away and use a light wall.",
-                    "bgVar=${"%.0f".format(bg.variance)}"
+                    "bgSpread=${"%.0f".format(bg.variance)}"
                 )
-                else -> checks += Check("background", Severity.PASS, "Bakgraon i plen mo laet.", "Background looks plain and light.")
+                else -> checks += Check("background", Severity.PASS, "Bakgraon i plen mo laet.", "Background looks plain and light.", "bgLuma=${"%.0f".format(bg.mean)} spread=${"%.1f".format(bg.variance)}")
             }
         }
         return Report(checks, faceCount, headRatio, frame)

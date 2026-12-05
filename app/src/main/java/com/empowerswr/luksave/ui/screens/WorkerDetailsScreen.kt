@@ -19,6 +19,9 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import com.empowerswr.luksave.EmpowerViewModel
 import com.empowerswr.luksave.PrefsHelper
+import com.empowerswr.luksave.ui.idphoto.IdPhotoProfileCard
+import com.empowerswr.luksave.ui.idphoto.IdPhotoPromptCard
+import com.empowerswr.luksave.ui.idphoto.WorkerFilesStore
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -76,6 +79,13 @@ fun WorkerDetailsScreen(
     var isRefreshing by remember { mutableStateOf(false) }
     var nidExpInput by remember { mutableStateOf("") }
     var isSavingNIDExp by remember { mutableStateOf(false) }
+    val idPhotoRevision by WorkerFilesStore.revision.collectAsState()
+    val idPhotoFile by WorkerFilesStore.photo.collectAsState()
+    val idPhotoReady by WorkerFilesStore.ready.collectAsState()
+    LaunchedEffect(idPhotoRevision) {
+        runCatching { WorkerFilesStore.refresh(localContext) }
+            .onFailure { Timber.e(it, "Profile: ID photo file list refresh failed") }
+    }
 
     LaunchedEffect(token) {
         if (token == null) {
@@ -223,6 +233,7 @@ fun WorkerDetailsScreen(
                 coroutineScope.launch {
                     try {
                         isRefreshing = true
+                        runCatching { WorkerFilesStore.refresh(localContext) }
                         viewModel.fetchWorkerDetails(localContext) { error ->
                             Timber.tag("WorkerDetailsScreen").e("Refresh error")
                             isRefreshing = false  // Ensure reset after callback
@@ -253,6 +264,18 @@ fun WorkerDetailsScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(8.dp))
+
+                if (idPhotoReady) {
+                    if (idPhotoFile != null) {
+                        IdPhotoProfileCard(
+                            file = idPhotoFile!!,
+                            context = localContext,
+                            onRetake = { navController.navigate("idPhoto") }
+                        )
+                    } else {
+                        IdPhotoPromptCard(onTake = { navController.navigate("idPhoto") })
+                    }
+                }
 
                 workerDetails?.let { worker ->
                     Card(
