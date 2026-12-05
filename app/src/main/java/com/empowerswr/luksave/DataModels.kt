@@ -58,6 +58,11 @@ data class WorkerResponse(
     val homeAreaCouncil: String? = null,
     val residentialAreaCouncil: String? = null,
     @SerializedName("emedDate") val emedDate: String? = null,
+    // Contact details added in V4.0 (the server sends them once the contact update is live; older servers omit them).
+    val whatsappNo: String? = null,
+    val imoNo: String? = null,
+    val socialFB: String? = null,
+    val socialMessenger: String? = null,
 )
 data class HistoryResponse(
     val team: String?,

@@ -20,6 +20,7 @@ import org.json.JSONObject
 import retrofit2.HttpException
 import retrofit2.Response
 import retrofit2.Retrofit
+import com.empowerswr.luksave.ui.contact.ContactForm
 import retrofit2.converter.gson.GsonConverterFactory
 import timber.log.Timber
 import java.net.UnknownHostException
@@ -687,17 +688,19 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * Saves the contact details. The server writes them straight to the worker record (V4.0 server), so there
+     * is no review lock any more. callback(success, error, stillPending): stillPending is true only if an
+     * older server still answers with "contacts" in pendingFields (it queued the change for staff review).
+     */
     fun updateContactInfo(
-        primary: String,
-        secondary: String,
-        aunz: String,
-        email: String,
+        form: ContactForm,
         context: Context,
-        callback: (Boolean, String?) -> Unit
+        callback: (Boolean, String?, Boolean) -> Unit
     ) {
         val workerId =
-            PrefsHelper.getWorkerId(context) ?: return callback(false, "No workerId available")
-        val currentToken = _token.value ?: return callback(false, "No token available")
+            PrefsHelper.getWorkerId(context) ?: return callback(false, "No workerId available", false)
+        val currentToken = _token.value ?: return callback(false, "No token available", false)
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val response = api.submitPendingUpdate(
@@ -705,18 +708,19 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
                     pendingData = mapOf(
                         "worker_id" to workerId,
                         "field_key" to "contacts",
-                        "new_value" to "{\"phone\":\"$primary\",\"phone2\":\"$secondary\",\"aunzPhone\":\"$aunz\",\"email\":\"$email\"}"
+                        "new_value" to form.toJsonString()
                     )
                 )
                 withContext(Dispatchers.Main) {
                     _workerDetails.value = response
-                    _pendingFields.value = _pendingFields.value + "contacts"
-                    callback(true, null)
+                    val pending = response.pendingFields?.toSet() ?: _pendingFields.value
+                    _pendingFields.value = pending - "contacts"
+                    callback(true, null, pending.contains("contacts"))
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Failed to update contact info")
                 withContext(Dispatchers.Main) {
-                    callback(false, e.message)
+                    callback(false, e.message, false)
                 }
             }
         }

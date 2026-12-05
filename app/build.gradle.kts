@@ -121,6 +121,7 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     testImplementation(libs.junit)
     implementation(libs.play.services.location)
+    implementation(libs.play.services.auth) // Phone Number Hint for the contact form
     implementation(libs.signature.pad)
     implementation(libs.play.services.maps)
     implementation(libs.androidx.foundation)

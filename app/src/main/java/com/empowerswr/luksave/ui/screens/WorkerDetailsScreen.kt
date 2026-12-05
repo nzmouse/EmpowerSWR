@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import com.empowerswr.luksave.EmpowerViewModel
 import com.empowerswr.luksave.PrefsHelper
+import com.empowerswr.luksave.ui.contact.ContactCopy
 import com.empowerswr.luksave.ui.idphoto.IdPhotoProfileCard
 import com.empowerswr.luksave.ui.idphoto.IdPhotoPromptCard
 import com.empowerswr.luksave.ui.idphoto.WorkerFilesStore
@@ -440,25 +441,14 @@ fun WorkerDetailsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Contact Information",
+                                    text = ContactCopy.CARD_TITLE,
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (pendingFields.contains("contacts")) {
-                                        Icon(
-                                            Icons.Default.Pending,
-                                            "Pending Review",
-                                            tint = Color.Yellow
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { if (!pendingFields.contains("contacts")) navController.navigate("edit_contact") },
-                                        enabled = !pendingFields.contains("contacts")
-                                    ) {
-                                        Icon(Icons.Default.Edit, "Edit", tint = if (pendingFields.contains("contacts")) Color.Gray else MaterialTheme.colorScheme.primary)
-                                    }
+                                // Contacts are saved straight away now, so Edit is never locked for review.
+                                IconButton(onClick = { navController.navigate("edit_contact") }) {
+                                    Icon(Icons.Default.Edit, "Edit", tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
                             Spacer(modifier = Modifier.height(12.dp))
@@ -476,6 +466,22 @@ fun WorkerDetailsScreen(
                             )
                             Text(
                                 text = "Email: ${worker.email ?: "N/A"}",
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                text = "${ContactCopy.CARD_WHATSAPP}: ${worker.whatsappNo?.takeIf { it.isNotBlank() } ?: ContactCopy.NOT_SET}",
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                text = "${ContactCopy.CARD_IMO}: ${worker.imoNo?.takeIf { it.isNotBlank() } ?: ContactCopy.NOT_SET}",
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                text = "${ContactCopy.CARD_FACEBOOK}: ${worker.socialFB?.takeIf { it.isNotBlank() } ?: ContactCopy.NOT_SET}",
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                text = "${ContactCopy.CARD_MESSENGER}: ${worker.socialMessenger?.takeIf { it.isNotBlank() } ?: ContactCopy.NOT_SET}",
                                 style = MaterialTheme.typography.bodyLarge
                             )
                         }
