@@ -60,7 +60,9 @@ object IdPhotoCopy {
     const val COMPATIBLE_EN = "Meets visa and passport photo rules"
 
     data class Tip(val good: Boolean, val titleBi: String, val titleEn: String, val art: Art)
-    enum class Art { NEUTRAL, SMILE, EYES, GLASSES, HAT, LIGHT, SIDE, BACKGROUND, ONE_FACE, BLUR }
+
+    /** Guide cartoon kinds. ONE_FACE was dropped; SIZE and TILT are new Don'ts. */
+    enum class Art { NEUTRAL, SMILE, EYES, GLASSES, HAT, LIGHT, SIDE, TILT, BACKGROUND, SIZE, BLUR }
 
     val tips = listOf(
         Tip(true, "Fes i stret, maot i sarem, ae i open", "Neutral face, mouth closed, eyes open", Art.NEUTRAL),
@@ -68,10 +70,15 @@ object IdPhotoCopy {
         Tip(false, "Ae i mas open", "Eyes must be open", Art.EYES),
         Tip(false, "Tekem aot glas", "Take off glasses", Art.GLASSES),
         Tip(false, "Tekem aot hat (i okei blong rilijen)", "No hat (religious covering OK)", Art.HAT),
-        Tip(true, "Gud laet, no sado", "Good light, no shadows", Art.LIGHT),
+        // Bislama is a draft.
+        Tip(false, "No sado long fes", "No shadows on your face", Art.LIGHT),
         Tip(false, "Fes i mas stret, no tanem saed", "Head straight, not turned", Art.SIDE),
-        Tip(true, "Plen laet bakgraon", "Plain light background", Art.BACKGROUND),
-        Tip(true, "Yu wan nomo long foto", "Only you in the photo", Art.ONE_FACE),
+        // Bislama is a draft.
+        Tip(false, "No tiltim hed", "Don't tilt your head", Art.TILT),
+        // Caption is the rule; the tile is a Don't (busy backdrop).
+        Tip(false, "Plen laet bakgraon", "Plain light background", Art.BACKGROUND),
+        // Bislama is a draft.
+        Tip(false, "Fes i no tumas smol o tumas bigwan", "Face not too small or too big", Art.SIZE),
         Tip(false, "Foto i mas klia, no blari", "Must be sharp, not blurry", Art.BLUR)
     )
 }
