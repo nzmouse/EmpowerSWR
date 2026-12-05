@@ -64,7 +64,7 @@ android {
     }
 
 
-    ndkVersion = "29.0.14206865-rc2"
+    ndkVersion = "30.0.16248370"
 
     packaging {
         resources {
