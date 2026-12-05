@@ -26,7 +26,8 @@ android {
     }
     signingConfigs {
         create("release") {
-            storeFile = file(properties["RELEASE_STORE_FILE"] as String? ?: "REMOVED")
+            // Signing values live only in the global ~/.gradle/gradle.properties, never in this repo
+            storeFile = (properties["RELEASE_STORE_FILE"] as String?)?.let { file(it) }
             storePassword = properties["RELEASE_STORE_PASSWORD"] as String? ?: ""
             keyAlias = properties["RELEASE_KEY_ALIAS"] as String? ?: "upload"
             keyPassword = properties["RELEASE_KEY_PASSWORD"] as String? ?: ""
