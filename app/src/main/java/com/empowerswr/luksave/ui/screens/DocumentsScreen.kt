@@ -294,6 +294,14 @@ fun DocumentsScreen(
             verticalArrangement = Arrangement.Top,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Button(
+                onClick = { navController.navigate("idPhoto") },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Foto blong ID / ID photo")
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+
             // Document type dropdown
             Box(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(

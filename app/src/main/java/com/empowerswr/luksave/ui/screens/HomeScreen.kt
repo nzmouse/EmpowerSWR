@@ -1119,6 +1119,29 @@ fun HomeScreen(
                                 }
                             }
                         }
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                        ) {
+                            Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Foto blong ID", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "Tekem wan foto olsem paspot (35 × 45 mm) blong visa mo paspot.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Button(
+                                    onClick = { navController.navigate("idPhoto") },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Foto blong ID / ID photo")
+                                }
+                            }
+                        }
                         // ==================== NATIONAL ID + BIRTH CERTIFICATE UPLOADS ====================
 // NID missing if no t_nid row for this worker OR t_nid.nidExpiry < today.
 // BC missing if t_irdDocs.ird_BC = 0.

@@ -14,6 +14,8 @@ interface UploadService {
         @Part file: MultipartBody.Part,
         @Header("X-Is-Signed") isSigned: String = "false",
         // Folder inside the worker's folder where the file should be stored, e.g. "Signed". Not sent when null.
-        @Header("X-Target-Folder") targetFolder: String? = null
+        @Header("X-Target-Folder") targetFolder: String? = null,
+        /** Optional check-report note for an ID photo; current servers ignore this header. */
+        @Header("X-Photo-Checks") photoChecks: String? = null
     ): String
 }

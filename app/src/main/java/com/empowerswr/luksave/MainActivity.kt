@@ -54,6 +54,7 @@ import androidx.navigation.navArgument
 import com.empowerswr.luksave.network.NetworkModule
 import com.empowerswr.luksave.network.NetworkModule.uploadService
 import com.empowerswr.luksave.ui.pdf.ContractSigningScreen
+import com.empowerswr.luksave.ui.idphoto.IdPhotoScreen
 import com.empowerswr.luksave.ui.screens.*
 import com.empowerswr.luksave.ui.theme.EmpowerSWRTheme
 import kotlinx.coroutines.delay
@@ -227,7 +228,7 @@ data class NavItem(val route: String, val title: String, val icon: ImageVector)
 /** Viewing or signing a document — the main bottom tabs must not sit under the document action bar. */
 private fun isDocumentSessionRoute(route: String?): Boolean {
     if (route.isNullOrBlank()) return false
-    return route.startsWith("contractSigning") || route.startsWith("documentViewer")
+    return route.startsWith("contractSigning") || route.startsWith("documentViewer") || route.startsWith("idPhoto")
 }
 
 val navItems = listOf(
@@ -613,6 +614,12 @@ fun NavigationSetup(viewModel: EmpowerViewModel, downloadCompleteFlow: SharedFlo
                     uploadService = NetworkModule.uploadService,
                     listFilesService = NetworkModule.listFilesService,
                     navController = navController
+                )
+            }
+            composable("idPhoto") {
+                IdPhotoScreen(
+                    uploadService = uploadService,
+                    onClose = { navController.popBackStack() }
                 )
             }
             composable(ROUTE_SETTINGS) {
