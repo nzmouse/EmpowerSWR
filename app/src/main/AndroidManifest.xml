@@ -33,6 +33,7 @@
             android:exported="true"
             android:theme="@style/Theme.EmpowerSWRApp"
             android:windowSoftInputMode="adjustPan"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

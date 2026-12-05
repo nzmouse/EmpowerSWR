@@ -35,5 +35,9 @@ object NetworkModule {
         retrofit.create(ListFilesService::class.java)
     }
 
+    val summaryService: SummaryService by lazy {
+        retrofit.create(SummaryService::class.java)
+    }
+
 
 }

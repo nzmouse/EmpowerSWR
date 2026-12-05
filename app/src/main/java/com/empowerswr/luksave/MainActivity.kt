@@ -224,6 +224,12 @@ sealed class DownloadState {
 
 data class NavItem(val route: String, val title: String, val icon: ImageVector)
 
+/** Viewing or signing a document — the main bottom tabs must not sit under the document action bar. */
+private fun isDocumentSessionRoute(route: String?): Boolean {
+    if (route.isNullOrBlank()) return false
+    return route.startsWith("contractSigning") || route.startsWith("documentViewer")
+}
+
 val navItems = listOf(
     NavItem("home", "", Icons.Default.Home),
     NavItem("profile", "", Icons.Default.Person),
@@ -529,7 +535,10 @@ fun NavigationSetup(viewModel: EmpowerViewModel, downloadCompleteFlow: SharedFlo
             )
         },
         bottomBar = {
-            if (token != null && currentDestination != ROUTE_LOGIN && currentDestination != ROUTE_REGISTRATION) {
+            // Hide the app's main tabs while a contract/document is open: only the document's own
+            // action bar stays. The worker leaves with the header back/exit arrow or system back
+            // (ContractSigningScreen's BackHandler still shows the unsaved-signature warning).
+            if (token != null && currentDestination != ROUTE_LOGIN && currentDestination != ROUTE_REGISTRATION && !isDocumentSessionRoute(currentDestination)) {
                 NavigationBar {
                     navItems.forEach { item ->
                         NavigationBarItem(

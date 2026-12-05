@@ -12,6 +12,8 @@ interface UploadService {
     suspend fun uploadFile(
         @Header("Authorization") token: String,
         @Part file: MultipartBody.Part,
-        @Header("X-Is-Signed") isSigned: String = "false"
+        @Header("X-Is-Signed") isSigned: String = "false",
+        // Folder inside the worker's folder where the file should be stored, e.g. "Signed". Not sent when null.
+        @Header("X-Target-Folder") targetFolder: String? = null
     ): String
 }

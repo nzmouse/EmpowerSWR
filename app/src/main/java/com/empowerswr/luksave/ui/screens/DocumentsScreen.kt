@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
@@ -29,6 +30,9 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import com.empowerswr.luksave.ui.pdf.ContractFiles
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -84,8 +88,12 @@ fun DocumentsScreen(
         "Police Clearance" to "PC",
         "Medical" to "MED",
         "Contract" to "CON",
+        // Letters: codes agreed with File Bot (file name "<Firstname Surname> - <CODE>.pdf")
+        "Chief Letter" to "REF_CH",
+        "Pastor Letter" to "REF_PS",
         "Spouse Letter" to "SPO",
-        "Chief Pastor Letter" to "REF"
+        "Family Letter" to "FAM",
+        "Combined / not sure (Reference)" to "REF"   // File Bot reads it and splits it
     )
 
     var expanded by remember { mutableStateOf(false) }
@@ -147,6 +155,20 @@ fun DocumentsScreen(
 
     LaunchedEffect(Unit) {
         loadFiles()
+    }
+
+    // Reload the list when coming back to this screen (e.g. after signing a document),
+    // so the newest file is shown. The first load above covers the first visit.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        var firstResume = true
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                if (firstResume) firstResume = false else loadFiles()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // PDF picker (system document picker – no media permissions needed)
@@ -406,6 +428,19 @@ fun DocumentsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            // Documents to sign (files in the worker's "To Sign" folder, or an unsigned LOO/IEA): split from the
+            // rest (see ContractFiles for the rules)
+            val toSignList = remember(files) {
+                ContractFiles.toSign(files.map { ContractFiles.Entry(it, it.url, ContractFiles.parseDate(it.modified), it.folder, it.etag, it.signedFromEtag) })
+            }
+            // Documents to sign are shown in "Documents to Sign" only, not twice
+            // (to-sign files and their Signed/ copies; the signed state shows only in that section)
+            val mainFiles = remember(files) {
+                ContractFiles.uploadedList(
+                    files.map { ContractFiles.Entry(it, it.url, ContractFiles.parseDate(it.modified), it.folder, it.etag, it.signedFromEtag) }
+                ).map { it.item }
+            }
+
             // File list
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
@@ -419,13 +454,83 @@ fun DocumentsScreen(
                         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "Uploaded Documents",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
                             LazyColumn {
-                                items(files) { file ->
+                                if (toSignList.isNotEmpty()) {
+                                    item {
+                                        Text(
+                                            text = "Documents to Sign",
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                    }
+                                    items(toSignList) { ts ->
+                                        val signedNow = ts.signed
+                                        val name = ContractFiles.fileNameOf(ts.unsigned.url)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.PictureAsPdf,
+                                                contentDescription = name,
+                                                modifier = Modifier.size(50.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                if (signedNow == null) {
+                                                    Text(ContractFiles.label(ts.unsigned.url, ts.unsigned.folder) ?: "Document (to sign)", fontWeight = FontWeight.Bold)
+                                                    Text(
+                                                        if (ts.staleSigned != null) "A new version needs your signature again"
+                                                        else "Tap the pen to read and sign",
+                                                        style = MaterialTheme.typography.bodySmall
+                                                    )
+                                                } else {
+                                                    Text("${ContractFiles.titleOf(ts.unsigned.url)} (signed)", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
+                                                    Text("Signed. Tap to view your signed copy", style = MaterialTheme.typography.bodySmall)
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    val currentTime = System.currentTimeMillis()
+                                                    if (currentTime - lastClickTime > 2000) {
+                                                        lastClickTime = currentTime
+                                                        scope.launch {
+                                                            val target = signedNow ?: ts.unsigned
+                                                            val fn = ContractFiles.fileNameOf(target.url)
+                                                            val encodedFilename = URLEncoder.encode(fn, "UTF-8")
+                                                            val encodedUrl = URLEncoder.encode(target.url, "UTF-8")
+                                                            if (signedNow == null) {
+                                                                navController.navigate("contractSigning/$encodedFilename/$encodedUrl")
+                                                            } else {
+                                                                navController.navigate("documentViewer/$encodedFilename/$encodedUrl")
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Edit,
+                                                    if (signedNow == null) "Sign $name" else "View signed $name",
+                                                    tint = if (signedNow == null) MaterialTheme.colorScheme.primary else Color(0xFF2E7D32)
+                                                )
+                                            }
+                                        }
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 8.dp),
+                                            thickness = 1.dp,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                                        )
+                                    }
+                                }
+                                item {
+                                    Spacer(modifier = Modifier.height(if (toSignList.isNotEmpty()) 16.dp else 0.dp))
+                                    Text(
+                                        text = "Uploaded Documents",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                }
+                                items(mainFiles) { file ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -446,20 +551,25 @@ fun DocumentsScreen(
                                             )
                                         }
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text(file.name, modifier = Modifier.weight(1f))
+                                        Text(ContractFiles.label(file.url, file.folder) ?: file.name, modifier = Modifier.weight(1f))
                                         IconButton(
                                             onClick = {
                                                 val currentTime = System.currentTimeMillis()
                                                 if (currentTime - lastClickTime > 2000) {
                                                     lastClickTime = currentTime
-                                                    val fullFilename = file.url.substringAfterLast("/").substringBefore("?")
-                                                        .replace("+", " ").replace("%20", " ").trim()
+                                                    val fullFilename = ContractFiles.fileNameOf(file.url)
 
                                                     scope.launch {
                                                         val encodedFilename = URLEncoder.encode(fullFilename, "UTF-8")
                                                         val encodedUrl = URLEncoder.encode(file.url, "UTF-8")
 
-                                                        if (fullFilename.contains("- CON.") || fullFilename.contains("Contract", ignoreCase = true)) {
+                                                        // Signed copies (incl. legacy "- CON") and ordinary documents open in the viewer.
+                                                        // Documents to sign are handled in "Documents to Sign"; other old files with
+                                                        // "Contract" in the name, and root LOO / IEA files, still open for signing.
+                                                        val kind = ContractFiles.kindOf(file.url, file.folder)
+                                                        val oldStyleContract = kind == ContractFiles.Kind.OTHER &&
+                                                            (ContractFiles.isRootContract(file.url, file.folder) || fullFilename.contains("Contract", ignoreCase = true))
+                                                        if (kind == ContractFiles.Kind.TO_SIGN || oldStyleContract) {
                                                             navController.navigate("contractSigning/$encodedFilename/$encodedUrl")
                                                         } else {
                                                             navController.navigate("documentViewer/$encodedFilename/$encodedUrl")
@@ -474,7 +584,7 @@ fun DocumentsScreen(
                                             onClick = {
                                                 scope.launch {
                                                     try {
-                                                        val fullFilename = file.url.substringAfterLast("/").substringBefore("?").replace("+", " ").replace("%20", " ").trim()
+                                                        val fullFilename = ContractFiles.fileNameOf(file.url)
                                                         val downloadId = downloadFile(context, file.url, fullFilename.substringBeforeLast("."), fullFilename.substringAfterLast("."))
                                                         snackbarHostState.showSnackbar("Downloading $fullFilename")
                                                         (context.findActivity() as? MainActivity)?.storeDownload(downloadId, fullFilename)
@@ -491,7 +601,7 @@ fun DocumentsScreen(
                                             )
                                         }
                                     }
-                                    if (file != files.last()) {
+                                    if (file != mainFiles.last()) {
                                         HorizontalDivider(
                                             modifier = Modifier.padding(horizontal = 8.dp),
                                             thickness = 1.dp,
