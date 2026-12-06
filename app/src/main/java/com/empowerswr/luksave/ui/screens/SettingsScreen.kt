@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.HowToVote
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,6 +45,10 @@ import androidx.core.net.toUri
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import com.empowerswr.luksave.PrefsHelper
+import com.empowerswr.luksave.ui.survey.SurveyCopy
+import com.empowerswr.luksave.ui.whatsnew.WhatsNewHost
+import com.empowerswr.luksave.ui.whatsnew.WhatsNewNotes
+import com.empowerswr.luksave.ui.whatsnew.WhatsNewStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -240,6 +246,57 @@ fun SettingsScreen(navController: NavController) {
 
             SnackbarHost(hostState = snackbarHostState)
 
+            // Reopen the "What's new" screens at any time (also the way to test them without a new release).
+            val whatsNewRelease = remember { WhatsNewNotes.forCurrent(WhatsNewStore.currentVersionCode(context)) }
+            var showWhatsNew by rememberSaveable { mutableStateOf(false) }
+            if (whatsNewRelease != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showWhatsNew = true }
+                        .padding(vertical = 12.dp)
+                ) {
+                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column {
+                        Text(
+                            "${WhatsNewNotes.SETTINGS_ROW.bi} / ${WhatsNewNotes.SETTINGS_ROW.en}",
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        Text(
+                            "${WhatsNewNotes.SETTINGS_HINT.bi}\n${WhatsNewNotes.SETTINGS_HINT.en}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                if (showWhatsNew) {
+                    WhatsNewHost(release = whatsNewRelease, onFinished = { showWhatsNew = false })
+                }
+            }
+
+            // Surveys: the full list of surveys for this worker (the Home card shows only the ones still to do).
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { navController.navigate("surveys") }
+                    .padding(vertical = 12.dp)
+            ) {
+                Icon(Icons.Filled.HowToVote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.width(16.dp))
+                Column {
+                    Text(
+                        "${SurveyCopy.SETTINGS_ROW.bi} / ${SurveyCopy.SETTINGS_ROW.en}",
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Text(
+                        "${SurveyCopy.SETTINGS_HINT.bi}\n${SurveyCopy.SETTINGS_HINT.en}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
@@ -262,7 +319,7 @@ fun SettingsScreen(navController: NavController) {
                 }
                 addStringAnnotation(
                     tag = "URL",
-                    annotation = "https://db.nougro.com/privacy-policy.html",
+                    annotation = "https://db.empowerswr.com/luksave/privacy-policy.html",
                     start = start,
                     end = start + policyText.length
                 )

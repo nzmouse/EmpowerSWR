@@ -120,6 +120,8 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.mlkit.face.detection)
     implementation(libs.androidx.exifinterface)
+    // Survey feed: open surveys in a Chrome Custom Tab (outside the app, so the app cannot read the survey)
+    implementation(libs.androidx.browser)
     testImplementation(libs.junit)
     implementation(libs.play.services.location)
     implementation(libs.play.services.auth) // Phone Number Hint for the contact form

@@ -57,6 +57,11 @@ import com.empowerswr.luksave.ui.pdf.ContractSigningScreen
 import com.empowerswr.luksave.ui.idphoto.IdPhotoScreen
 import com.empowerswr.luksave.ui.screens.*
 import com.empowerswr.luksave.ui.theme.EmpowerSWRTheme
+import com.empowerswr.luksave.ui.survey.SurveyAudience
+import com.empowerswr.luksave.ui.survey.SurveysScreen
+import com.empowerswr.luksave.ui.whatsnew.WhatsNewHost
+import com.empowerswr.luksave.ui.whatsnew.WhatsNewNotes
+import com.empowerswr.luksave.ui.whatsnew.WhatsNewStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -331,6 +336,26 @@ fun NavigationSetup(viewModel: EmpowerViewModel, downloadCompleteFlow: SharedFlo
                 navController.navigateClearingTo(ROUTE_HOME)
                 initialNavigationDone = true
             }
+        }
+    }
+    // "What's new": a fresh install is recorded at start; after login, once Home is showing, the card is shown
+    // one time when this build's versionCode is higher than the last one the worker saw.
+    var whatsNewChecked by rememberSaveable { mutableStateOf(false) }
+    var whatsNewCode by rememberSaveable { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) { WhatsNewStore.recordFreshInstall(context) }
+    LaunchedEffect(token, currentDestination, initialNavigationDone) {
+        if (!whatsNewChecked && token != null && initialNavigationDone && currentDestination == ROUTE_HOME) {
+            delay(600) // let Home settle first
+            whatsNewChecked = true
+            whatsNewCode = WhatsNewStore.evaluate(context)?.versionCode
+        }
+    }
+    whatsNewCode?.let { code ->
+        WhatsNewNotes.byCode(code)?.let { release ->
+            WhatsNewHost(release = release, onFinished = {
+                WhatsNewStore.markSeen(context, WhatsNewStore.currentVersionCode(context))
+                whatsNewCode = null
+            })
         }
     }
     LaunchedEffect(token) {
@@ -620,6 +645,14 @@ fun NavigationSetup(viewModel: EmpowerViewModel, downloadCompleteFlow: SharedFlo
                 IdPhotoScreen(
                     uploadService = uploadService,
                     onClose = { navController.popBackStack() }
+                )
+            }
+            composable("surveys") {
+                val worker = viewModel.workerDetails.value
+                SurveysScreen(
+                    scheme = SurveyAudience.schemeFromCountry(worker?.rsecountry),
+                    teamIds = worker?.teamId?.let { setOf(it) } ?: emptySet(),
+                    onBack = { navController.popBackStack() }
                 )
             }
             composable(ROUTE_SETTINGS) {

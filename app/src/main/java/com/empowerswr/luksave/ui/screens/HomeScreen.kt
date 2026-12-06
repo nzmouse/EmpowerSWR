@@ -47,6 +47,8 @@ import com.empowerswr.luksave.MedicalClinic
 import com.empowerswr.luksave.EmpowerViewModel
 import com.empowerswr.luksave.PrefsHelper
 import com.empowerswr.luksave.ui.idphoto.IdPhotoPromptCard
+import com.empowerswr.luksave.ui.survey.HaveYourSayHomeCard
+import com.empowerswr.luksave.ui.survey.SurveyAudience
 import com.empowerswr.luksave.ui.idphoto.WorkerFilesStore
 import com.empowerswr.luksave.findActivity
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -1132,6 +1134,13 @@ fun HomeScreen(
                         if (idPhotoReady && !WorkerFilesStore.hideHomePrompt(idPhotoFile)) {
                             IdPhotoPromptCard(onTake = { navController.navigate("idPhoto") })
                         }
+                        // "Have your say": active surveys from survey.empowerswr.com. The list is public and sent no worker data;
+                        // scheme and team only filter it here on the phone.
+                        HaveYourSayHomeCard(
+                            scheme = SurveyAudience.schemeFromCountry(workerDetails?.rsecountry),
+                            teamIds = workerDetails?.teamId?.let { setOf(it) } ?: emptySet(),
+                            onSeeAll = { navController.navigate("surveys") }
+                        )
                         // ==================== NATIONAL ID + BIRTH CERTIFICATE UPLOADS ====================
 // NID missing if no t_nid row for this worker OR t_nid.nidExpiry < today.
 // BC missing if t_irdDocs.ird_BC = 0.

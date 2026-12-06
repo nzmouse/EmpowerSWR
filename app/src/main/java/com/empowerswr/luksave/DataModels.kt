@@ -59,6 +59,8 @@ data class WorkerResponse(
     val residentialAreaCouncil: String? = null,
     @SerializedName("emedDate") val emedDate: String? = null,
     // Contact details added in V4.0 (the server sends them once the contact update is live; older servers omit them).
+    // Optional: lets team-targeted surveys match. The server does not send it yet; until it does, only "all", "palm" and "rse" surveys can be targeted.
+    val teamId: Int? = null,
     val whatsappNo: String? = null,
     val imoNo: String? = null,
     val socialFB: String? = null,
