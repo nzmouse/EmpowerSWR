@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.*
@@ -449,6 +450,25 @@ fun DocumentsScreen(
                 ).map { it.item }
             }
 
+            // Row and pen share this. A second tap within 2 seconds does not open another copy.
+            val openToSign: (ContractFiles.ToSign<FileItem>) -> Unit = { ts ->
+                val currentTime = System.currentTimeMillis()
+                if (isDocumentOpenAllowed(currentTime, lastClickTime)) {
+                    lastClickTime = currentTime
+                    scope.launch {
+                        val target = ts.signed ?: ts.unsigned
+                        val fn = ContractFiles.fileNameOf(target.url)
+                        val encodedFilename = URLEncoder.encode(fn, "UTF-8")
+                        val encodedUrl = URLEncoder.encode(target.url, "UTF-8")
+                        if (ts.signed == null) {
+                            navController.navigate("contractSigning/$encodedFilename/$encodedUrl")
+                        } else {
+                            navController.navigate("documentViewer/$encodedFilename/$encodedUrl")
+                        }
+                    }
+                }
+            }
+
             // File list
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
@@ -475,7 +495,13 @@ fun DocumentsScreen(
                                         val signedNow = ts.signed
                                         val name = ContractFiles.fileNameOf(ts.unsigned.url)
                                         Row(
-                                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable(
+                                                    onClickLabel = if (signedNow == null) "Read and sign" else "View signed copy",
+                                                    onClick = { openToSign(ts) }
+                                                )
+                                                .padding(vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
@@ -488,34 +514,15 @@ fun DocumentsScreen(
                                                 if (signedNow == null) {
                                                     Text(ContractFiles.label(ts.unsigned.url, ts.unsigned.folder) ?: "Document (to sign)", fontWeight = FontWeight.Bold)
                                                     Text(
-                                                        if (ts.staleSigned != null) "A new version needs your signature again"
-                                                        else "Tap the pen to read and sign",
+                                                        toSignRowHint(signed = false, stale = ts.staleSigned != null),
                                                         style = MaterialTheme.typography.bodySmall
                                                     )
                                                 } else {
                                                     Text("${ContractFiles.titleOf(ts.unsigned.url)} (signed)", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
-                                                    Text("Signed. Tap to view your signed copy", style = MaterialTheme.typography.bodySmall)
+                                                    Text(toSignRowHint(signed = true, stale = false), style = MaterialTheme.typography.bodySmall)
                                                 }
                                             }
-                                            IconButton(
-                                                onClick = {
-                                                    val currentTime = System.currentTimeMillis()
-                                                    if (currentTime - lastClickTime > 2000) {
-                                                        lastClickTime = currentTime
-                                                        scope.launch {
-                                                            val target = signedNow ?: ts.unsigned
-                                                            val fn = ContractFiles.fileNameOf(target.url)
-                                                            val encodedFilename = URLEncoder.encode(fn, "UTF-8")
-                                                            val encodedUrl = URLEncoder.encode(target.url, "UTF-8")
-                                                            if (signedNow == null) {
-                                                                navController.navigate("contractSigning/$encodedFilename/$encodedUrl")
-                                                            } else {
-                                                                navController.navigate("documentViewer/$encodedFilename/$encodedUrl")
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            ) {
+                                            IconButton(onClick = { openToSign(ts) }) {
                                                 Icon(
                                                     Icons.Default.Edit,
                                                     if (signedNow == null) "Sign $name" else "View signed $name",
@@ -658,6 +665,19 @@ fun DocumentsScreen(
             }
         )
     }
+}
+
+/** How soon a second tap may open another document. The row and the pen share it. */
+internal const val DOCUMENT_OPEN_GUARD_MS = 2_000L
+
+internal fun isDocumentOpenAllowed(nowMillis: Long, lastClickMillis: Long): Boolean =
+    nowMillis - lastClickMillis > DOCUMENT_OPEN_GUARD_MS
+
+/** Hint under a Documents to Sign row. An unsigned row does not tell the worker to tap the pen. */
+internal fun toSignRowHint(signed: Boolean, stale: Boolean): String = when {
+    signed -> "Signed. Tap to view your signed copy"
+    stale -> "A new version needs your signature again"
+    else -> "Tap to read and sign"
 }
 
 /**
