@@ -1,17 +1,11 @@
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.google.services)
     id("com.google.firebase.crashlytics")
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-    }
-}
 
 android {
     namespace = "com.empowerswr.luksave"
@@ -21,25 +15,26 @@ android {
         applicationId = "com.empowerswr.luksave"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "4.0"
+        versionCode = 14
+        versionName = "4.1"
     }
     signingConfigs {
         create("release") {
             // Signing values live only in the global ~/.gradle/gradle.properties, never in this repo
-            storeFile = (properties["RELEASE_STORE_FILE"] as String?)?.let { file(it) }
-            storePassword = properties["RELEASE_STORE_PASSWORD"] as String? ?: ""
-            keyAlias = properties["RELEASE_KEY_ALIAS"] as String? ?: "upload"
-            keyPassword = properties["RELEASE_KEY_PASSWORD"] as String? ?: ""
+            storeFile = providers.gradleProperty("RELEASE_STORE_FILE").orNull?.let { file(it) }
+            storePassword = providers.gradleProperty("RELEASE_STORE_PASSWORD").getOrElse("")
+            keyAlias = providers.gradleProperty("RELEASE_KEY_ALIAS").getOrElse("upload")
+            keyPassword = providers.gradleProperty("RELEASE_KEY_PASSWORD").getOrElse("")
         }
     }
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             ndk {
-                debugSymbolLevel = "SYMBOL_TABLE"
+                debugSymbolLevel = "FULL"
             }
         }
         debug {
@@ -105,9 +100,6 @@ dependencies {
     }
     implementation(platform(libs.firebase.bom))
     implementation(libs.bundles.firebase)
-    implementation(libs.androidx.security.crypto)
-    implementation(libs.androidx.media3.exoplayer)
-    implementation(libs.java.jwt)
     implementation(libs.material)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.retrofit.converter.gson)
@@ -130,15 +122,12 @@ dependencies {
     implementation(libs.androidx.foundation)
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.coil.compose)
-    implementation(libs.s3) {
-        exclude(group = "software.amazon.awssdk", module = "third-party-jackson-core")
-    }
     implementation(libs.jackson.core)
     implementation(libs.timber)
     implementation(libs.firebase.crashlytics)
     implementation(libs.json)
     // PDF Viewer
-    implementation("com.github.alamin5g:Alamin5G-PDF-Viewer:v1.0.17")
+    implementation(libs.alamin5g.pdf.viewer)
     // iText 7 Android (clean single artifact)
     implementation("com.itextpdf.android:itext7-core-android:7.2.5") {
         exclude(group = "com.itextpdf", module = "commons")
@@ -147,5 +136,8 @@ dependencies {
         exclude(group = "com.itextpdf", module = "io")
         exclude(group = "com.itextpdf", module = "forms")
     }
+    //play
+    implementation(libs.play.app.update)
+    implementation(libs.play.app.update.ktx)
 
 }

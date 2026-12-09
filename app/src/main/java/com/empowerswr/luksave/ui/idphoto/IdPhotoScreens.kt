@@ -15,6 +15,7 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -284,11 +285,23 @@ private fun CaptureStep(bi: Boolean, modifier: Modifier, onCaptured: (String) ->
 
     var useFront by remember { mutableStateOf(false) }
     var liveReport by remember { mutableStateOf<IdPhotoSpec.Report?>(null) }
-    val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).build() }
+    val capture = remember {
+        ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .build()
+            )
+            .build()
+    }
     val taking = remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        // 4.1: keep the preview at the camera's own 3:4 shape so nothing is cropped (FILL_CENTER on a
+        // full-height view zoomed in), and the guide oval matches what is actually captured.
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+          Box(Modifier.aspectRatio(IdPhotoSpec.ASPECT_W.toFloat() / IdPhotoSpec.ASPECT_H)) {
             CameraPreview(
                 useFront = useFront,
                 imageCapture = capture,
@@ -308,6 +321,7 @@ private fun CaptureStep(bi: Boolean, modifier: Modifier, onCaptured: (String) ->
                     )
                 }
             }
+          }
         }
         Text(
             if (useFront) (if (bi) IdPhotoCopy.FRONT_BI else IdPhotoCopy.FRONT_EN)
@@ -381,7 +395,13 @@ private fun CameraPreview(
     LaunchedEffect(useFront, previewView) {
         val view = previewView ?: return@LaunchedEffect
         val provider = withContext(Dispatchers.IO) { ProcessCameraProvider.getInstance(context).get() }
-        val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
+        val preview = Preview.Builder()
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .build()
+            )
+            .build().also { it.setSurfaceProvider(view.surfaceProvider) }
         val analysis = ImageAnalysis.Builder()
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .setResolutionSelector(
@@ -520,6 +540,7 @@ private fun ReviewStep(
     }
 }
 
+@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
 private fun analyseProxy(proxy: ImageProxy, detector: FaceDetector, done: (IdPhotoSpec.Report) -> Unit) {
     val media = proxy.image
     if (media == null) {

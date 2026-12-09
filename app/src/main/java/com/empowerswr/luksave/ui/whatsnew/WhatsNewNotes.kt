@@ -48,8 +48,8 @@ object WhatsNewNotes {
     /** Oldest first. Add new releases at the end. */
     val releases: List<WhatsNewRelease> = listOf(
         WhatsNewRelease(
-            versionCode = 13,
-            versionName = "4.0",
+            versionCode = 14,
+            versionName = "4.1",
             nickname = "Fish",
             items = listOf(
                 WhatsNewItem(

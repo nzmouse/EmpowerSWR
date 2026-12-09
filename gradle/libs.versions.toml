@@ -1,7 +1,7 @@
 [versions]
-agp = "8.11.1"
+agp = "9.5.3"
+alamin5gPdfViewer = "v1.0.17"
 coil-compose = "2.7.0"
-html2pdf = "6.2.1"
 jackson-core = "2.19.2"
 json = "20250517"
 kotlin = "2.2.10"
@@ -34,9 +34,11 @@ firebaseCrashlyticsPlugin = "3.0.6" # Correct plugin version
 firebaseCrashlyticsLib = "20.0.1"
 playServicesMaps = "20.0.0"
 foundation = "1.11.1" # Library version
+play-app-update = "2.1.0"
 
 [libraries]
 # Core Android
+alamin5g-pdf-viewer = { group = "com.github.alamin5g", name = "Alamin5G-PDF-Viewer", version.ref = "alamin5gPdfViewer" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "core-ktx" }
 
 # Navigation
@@ -118,6 +120,11 @@ timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
 firebase-crashlytics = { module = "com.google.firebase:firebase-crashlytics", version.ref = "firebaseCrashlyticsLib" }
 play-services-maps = { group = "com.google.android.gms", name = "play-services-maps", version.ref = "playServicesMaps" }
 androidx-foundation = { group = "androidx.compose.foundation", name = "foundation", version.ref = "foundation" }
+
+#play
+play-app-update = { group = "com.google.android.play", name = "app-update", version.ref = "play-app-update" }
+play-app-update-ktx = { group = "com.google.android.play", name = "app-update-ktx", version.ref = "play-app-update" }
+
 [bundles]
 retrofit = ["retrofit", "retrofit-converter-gson", "retrofit-converter-scalars", "gson"]
 okhttp = ["okhttp", "okhttp-logging-interceptor"]
@@ -126,7 +133,6 @@ compose = ["androidx-compose-material3", "androidx-compose-ui", "androidx-compos
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 google-services = { id = "com.google.gms.google-services", version = "4.4.3" }
 firebase-crashlytics = { id = "com.google.firebase.crashlytics", version.ref = "firebaseCrashlyticsPlugin" }

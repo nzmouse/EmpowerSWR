@@ -1403,20 +1403,14 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
             }
         }
     }
-    // Check for app update
-    fun checkForUpdate(onResult: (Boolean, String?, String?) -> Unit) {
-        viewModelScope.launch {
-            try {
-                val response = api.checkAppVersion()
-                if (response.success) {
-                    onResult(true, response.latest_version, response.update_url)
-                } else {
-                    onResult(false, null, null)
-                }
-            } catch (e: Exception) {
-                Timber.e(e, "Version check failed")
-                onResult(false, null, null)
-            }
+    // Ask the server for the latest and minimum app versions (null when the server cannot be reached).
+    suspend fun fetchAppVersionInfo(): AppVersionResponse? {
+        return try {
+            val response = api.checkAppVersion()
+            if (response.success) response else null
+        } catch (e: Exception) {
+            Timber.e(e, "Version check failed")
+            null
         }
     }
     private fun installedVersion(context: Context): String {

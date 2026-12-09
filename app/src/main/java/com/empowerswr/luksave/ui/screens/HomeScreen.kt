@@ -51,6 +51,8 @@ import com.empowerswr.luksave.ui.survey.HaveYourSayHomeCard
 import com.empowerswr.luksave.ui.survey.SurveyAudience
 import com.empowerswr.luksave.ui.idphoto.WorkerFilesStore
 import com.empowerswr.luksave.findActivity
+import com.empowerswr.luksave.ui.update.DEFAULT_PLAY_URL
+import com.empowerswr.luksave.ui.update.InAppUpdateEffect
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationServices
 import com.google.firebase.messaging.FirebaseMessaging
@@ -60,7 +62,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import timber.log.Timber
 import android.provider.Settings
-import androidx.media3.common.util.UnstableApi
 import android.content.ContextWrapper
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -71,8 +72,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.window.Dialog
 
-// Current app version - UPDATED EVERY TIME A NEW VERSION IS RELEASED
-private const val CURRENT_APP_VERSION = "2.9"   // ← Change this when you upload a new version to Play Store
 
 // Important-task cards. Amber, not the Locate red, so workers can tell them apart.
 private val TaskAmberLight = Color(0xFFFFF4D6)
@@ -118,7 +117,6 @@ private suspend fun handleUsernameSubmission(
     }
 }
 
-@androidx.annotation.OptIn(UnstableApi::class)
 @Suppress("NewApi")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -551,17 +549,17 @@ fun HomeScreen(
             showUsernameSuccess = false
         }
     }
-    // Check for new app version (runs once when HomeScreen loads)
-    LaunchedEffect(Unit) {
-        viewModel.checkForUpdate { hasUpdate, latestVersion, updateUrl ->
-            if (hasUpdate && latestVersion != null) {
-                if (isNewerVersion(CURRENT_APP_VERSION, latestVersion)) {
-                    showUpdateDialog = true
-                    latestUpdateUrl = updateUrl
-                }
-            }
+    // Check for a new app version once when Home loads. Google Play In-App Updates is the main path
+    // (flexible "Update now" snackbar, or an immediate update when the server minimum version says so).
+    // The old server check and dialog are only a fallback for phones where Play cannot answer.
+    InAppUpdateEffect(
+        snackbarHostState = snackbarHostState,
+        fetchServerVersions = { viewModel.fetchAppVersionInfo() },
+        onPlayUnavailable = { latest, url ->
+            showUpdateDialog = true
+            latestUpdateUrl = url ?: DEFAULT_PLAY_URL
         }
-    }
+    )
     // Helper to check if NID is expired
 
     fun isNIDExpired(expiryDate: String?): Boolean {
@@ -1908,16 +1906,7 @@ fun HomeScreen(
             onDismissRequest = { showUpdateDialog = false },
             title = { Text("Niu Version i Redi") },
             text = {
-                Text("""
-                    Niu version blong Luksave i stap long Google Play.
-                        
-                    • Ol samting we i niu:
-                    • Forgetem Login Ditel Skrin (isi blong faendem username o pin)
-                    • Infomesen Scrin updet  (Soem ol bank, supamaket, ples blong kaekae we i klosap)
-                    • Login mo Home screen i kam mo gud
-                        
-                    Plis update from i gat ol best features mo fix.
-                """.trimIndent())
+                Text("Niu version blong Luksave i stap long Google Play. Plis update from i gat ol best features mo fix.\n\nA new version of Luksave is on Google Play. Please update.")
             },
             confirmButton = {
                 Button(onClick = {
@@ -2089,15 +2078,6 @@ suspend fun performLocationUpdate(
     } catch (e: Exception) {
         onError("Failed to process location update: ${e.message}")
         Timber.tag("HomeScreen").e(e, "Location update error")
-    }
-}
-private fun isNewerVersion(current: String, latest: String): Boolean {
-    return try {
-        val currentParts = current.split(".").map { it.toIntOrNull() ?: 0 }
-        val latestParts = latest.split(".").map { it.toIntOrNull() ?: 0 }
-        latestParts.zip(currentParts).any { (l, c) -> l > c }
-    } catch (e: Exception) {
-        false
     }
 }
 // Safe way to get Activity from Context

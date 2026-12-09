@@ -1,48 +1,76 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
+# =====================================================================================
+# Luksave R8 / shrinker rules (4.1)
 #
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Earlier versions kept every class in the app and every library
+# ("-keep class * { *; }"), so minify did almost nothing and Play showed a low DEX score.
+# These rules keep only what really needs its names or members at runtime.
+# R8 handles META-INF/services files by itself, and the libraries (Gson, Retrofit, OkHttp,
+# Firebase, Play services, ML Kit, CameraX, Coil, Compose, Crashlytics) ship their own
+# consumer rules, so those are not repeated here.
+# =====================================================================================
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# --- Crash reports -------------------------------------------------------------------
+# Readable Crashlytics stack traces (the mapping file is uploaded by the Crashlytics plugin).
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
--keep class com.empowerswr.luksave.** { *; }
--dontwarn reactor.blockhound.integration.BlockHoundIntegration
-# Keep XML parsing classes and service files (for itext7-core and jackson-core)
--keep class org.w3c.dom.** { *; }
--keep class org.xml.sax.** { *; }
--dontwarn javax.xml.**
--dontwarn org.w3c.dom.**
--dontwarn org.xml.sax.**
+# --- Attributes needed by Gson / Retrofit generics -----------------------------------
 -keepattributes *Annotation*
 -keepattributes *Exception*
 -keepattributes Signature
-# Keep BlockHound and Netty classes (for okhttp)
--keep class reactor.blockhound.** { *; }
+
+# --- Gson models (JSON <-> Kotlin data classes) ----------------------------------------
+# Gson reads and writes fields by NAME through reflection. Most model fields have no
+# @SerializedName (RegistrationRequest, LoginRequest, ChatMessage, ...), so their field names must
+# not be renamed or removed. This covers the data classes in DataModels.kt and WorkerHistory.kt
+# (package com.empowerswr.luksave) and FileItem (package ...network). Only fields and the
+# no-argument constructor are kept; class names and methods can still be shrunk and renamed.
+# If a new model class is added anywhere else, add its package here.
+-keepclassmembers class com.empowerswr.luksave.* {
+    <fields>;
+}
+-keepclassmembers class com.empowerswr.luksave.network.* {
+    <fields>;
+}
+# Gson uses the no-argument constructor Kotlin generates when every property has a default;
+# without it Gson would skip the default values.
+-keepclassmembers class com.empowerswr.luksave.* {
+    <init>();
+}
+-keepclassmembers class com.empowerswr.luksave.network.* {
+    <init>();
+}
+
+# --- Retrofit -------------------------------------------------------------------------
+# Retrofit's own consumer rules keep the API interface methods and the suspend-function
+# Continuation type. One extra: ContractSummary.loadFromError() finds HttpException.code() by
+# reflection and checks the exception class name, so keep that class name and method.
+-keep class retrofit2.HttpException {
+    public int code();
+}
+
+# --- iText 7 (PDF form signing) ---------------------------------------------------------
+# No keep rules needed: iText 7.2.5 has no ServiceLoader files, and its only reflection
+# (Class.forName in TypographyUtils) is for the optional pdfCalligraph add-on, which is not
+# installed. Its fonts and CMaps are read as resource files, which R8 does not rename.
+# Missing optional classes (BouncyCastle, java.awt, slf4j bindings) are silenced below.
+
+# --- Libraries that are not used by the app code ---------------------------------------
+# The AWS SDK (S3), Netty, Jackson and java-jwt are on the classpath but nothing in the app
+# imports them (R2 uploads go through uploads.php), so R8 can now remove them entirely.
+# The old blanket keeps for org.w3c.dom, org.xml.sax, reactor.blockhound,
+# io.netty.util.internal and com.google.android.gms.internal.location were removed:
+# the first two are Android platform classes (a keep rule has no effect on them), BlockHound is
+# not present, and the Play services location library ships its own consumer rules.
+
+# --- Warnings to ignore (kept from the earlier file) --------------------------------------
+-dontwarn reactor.blockhound.integration.BlockHoundIntegration
+-dontwarn javax.xml.**
+-dontwarn org.w3c.dom.**
+-dontwarn org.xml.sax.**
 -dontwarn reactor.blockhound.**
--keep class io.netty.util.internal.** { *; }
 -dontwarn io.netty.util.internal.**
-
-# Preserve META-INF/services files
--keep,includedescriptorclasses class * { *; }
-
-# Keep Google Play Services location classes (for play-services-location)
--keep class com.google.android.gms.internal.location.** { *; }
 -dontwarn com.google.android.gms.internal.location.**
-
 -dontwarn com.aayushatharva.brotli4j.Brotli4jLoader
 -dontwarn com.aayushatharva.brotli4j.decoder.DecoderJNI$Status
 -dontwarn com.aayushatharva.brotli4j.decoder.DecoderJNI$Wrapper
@@ -205,7 +233,6 @@
 -dontwarn sun.security.x509.X500Name
 -dontwarn sun.security.x509.X509CertImpl
 -dontwarn sun.security.x509.X509CertInfo
-# iText Ghost Kill (Temporary)
 -dontwarn com.itextpdf.bouncycastle.**
 -dontwarn com.itextpdf.bouncycastlefips.**
 -dontwarn java.awt.**
