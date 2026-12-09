@@ -119,10 +119,11 @@ object ContractFiles {
     }
 
     /**
-     * Files for the "Uploaded Documents" list. Leaves out everything that "Documents to Sign" already shows:
-     * the To Sign/ files and the Signed/ copies that belong to them.
-     * A Signed/ copy whose To Sign/ file is gone is kept (nothing else shows it). Root files (including LOO / IEA, shown as
-     * "Contract") and a legacy root "- CON.pdf" ("Contract (old signed copy)") are kept.
+     * Files for the "Uploaded Documents" list. Leaves out To Sign/ files and the Signed/ copies that belong to them
+     * (those are "Documents to Sign" or "Signed Documents").
+     * A Signed/ copy whose To Sign/ file is gone is kept here, because Signed Documents only lists a copy that still
+     * has its To Sign/ file. Root files (including LOO / IEA, shown as "Contract") and a legacy root "- CON.pdf"
+     * ("Contract (old signed copy)") are kept.
      */
     fun <T> uploadedList(files: List<Entry<T>>): List<Entry<T>> {
         val covered = toSign(files).flatMap { listOfNotNull(it.unsigned, it.signed, it.staleSigned) }.toSet()
@@ -194,6 +195,21 @@ object ContractFiles {
             }
         }
     }
+
+    /**
+     * "Documents to Sign": files that still need a signature. That includes a To Sign/ file that is newer than its
+     * signed copy (or was signed from a different version). The up-to-date signed copy is not in this list.
+     */
+    fun <T> documentsToSign(files: List<Entry<T>>): List<ToSign<T>> =
+        toSign(files).filter { it.needsSigning }
+
+    /**
+     * "Signed Documents": the up-to-date Signed/ copy of a To Sign/ file, the row that used to say "(signed)"
+     * inside Documents to Sign. A stale signed copy stays with Documents to Sign (the worker must sign again).
+     * A Signed/ file whose To Sign/ partner is gone is not here; [uploadedList] keeps it.
+     */
+    fun <T> signedDocuments(files: List<Entry<T>>): List<Entry<T>> =
+        toSign(files).mapNotNull { it.signed }
 
     // ------------------------------------------------------------------ dates
 
