@@ -20,25 +20,25 @@
 -keepattributes Signature
 
 # --- Gson models (JSON <-> Kotlin data classes) ----------------------------------------
-# Gson reads and writes fields by NAME through reflection. Most model fields have no
-# @SerializedName (RegistrationRequest, LoginRequest, ChatMessage, ...), so their field names must
-# not be renamed or removed. This covers the data classes in DataModels.kt and WorkerHistory.kt
-# (package com.empowerswr.luksave) and FileItem (package ...network). Only fields and the
-# no-argument constructor are kept; class names and methods can still be shrunk and renamed.
-# If a new model class is added anywhere else, add its package here.
--keepclassmembers class com.empowerswr.luksave.* {
+# Gson reads and writes fields by NAME through reflection, and creates the objects itself
+# (R8 never sees "new LoginResponse(...)"). A -keepclassmembers rule is NOT enough: it only
+# protects members of a class that is already kept. In 4.1 (version code 14) R8 decided that
+# LoginResponse, RegistrationResponse, Alert, HistoryResponse, ChatThread, AppVersionResponse
+# and other response classes are never created, deleted them, and replaced the success path of
+# login() and register() with "throw ClassCastException". The server said OK, the app said
+# "Username o PIN i rong".
+# So the model classes themselves are kept, with their field names and constructors.
+# Class methods (equals, copy, getters) can still be shrunk. This covers DataModels.kt and
+# WorkerHistory.kt (package com.empowerswr.luksave, top level only) and FileItem
+# (package ...network). If a new Gson/Retrofit model class is added anywhere else, add its
+# package here.
+-keep class com.empowerswr.luksave.* {
     <fields>;
+    <init>(...);
 }
--keepclassmembers class com.empowerswr.luksave.network.* {
+-keep class com.empowerswr.luksave.network.* {
     <fields>;
-}
-# Gson uses the no-argument constructor Kotlin generates when every property has a default;
-# without it Gson would skip the default values.
--keepclassmembers class com.empowerswr.luksave.* {
-    <init>();
-}
--keepclassmembers class com.empowerswr.luksave.network.* {
-    <init>();
+    <init>(...);
 }
 
 # --- Retrofit -------------------------------------------------------------------------
