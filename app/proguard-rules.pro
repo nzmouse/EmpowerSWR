@@ -50,10 +50,13 @@
 }
 
 # --- iText 7 (PDF form signing) ---------------------------------------------------------
-# No keep rules needed: iText 7.2.5 has no ServiceLoader files, and its only reflection
-# (Class.forName in TypographyUtils) is for the optional pdfCalligraph add-on, which is not
-# installed. Its fonts and CMaps are read as resource files, which R8 does not rename.
-# Missing optional classes (BouncyCastle, java.awt, slf4j bindings) are silenced below.
+# CHANGED (15 Dec 2026): keep iText whole. Signing a LOO / IEA / visa form depends on iText reading the form
+# fields on the phone. PdfFormSigner.inspect() is wrapped in try/catch, and ANY failure there silently falls back
+# to the free-placement "movable box". The same fields are found correctly on a computer (JVM test), so if the
+# release build still falls back, a shrunk or renamed iText class is the prime suspect. Keeping iText costs some
+# APK size but removes R8 from the picture. If this fixes it, narrow the rule again later.
+-keep class com.itextpdf.** { *; }
+-dontwarn com.itextpdf.**
 
 # --- Libraries that are not used by the app code ---------------------------------------
 # The AWS SDK (S3), Netty, Jackson and java-jwt are on the classpath but nothing in the app
@@ -241,3 +244,4 @@
 -dontwarn org.slf4j.impl.StaticLoggerBinder
 -dontwarn org.slf4j.impl.StaticMDCBinder
 -dontwarn org.slf4j.impl.StaticMarkerBinder
+

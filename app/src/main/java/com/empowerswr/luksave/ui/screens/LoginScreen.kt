@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -51,6 +52,24 @@ import kotlinx.coroutines.launch
 
 private val RegisterGreen = Color(0xFF1B7A3D)
 private val RegisterGreenDark = Color(0xFF145C2E)
+
+// Installed version name (e.g. "4.1.2"), read at runtime from the package. Needs no BuildConfig.
+private fun installedVersionName(context: Context): String {
+    return try {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.PackageInfoFlags.of(0)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }
+        info.versionName ?: ""
+    } catch (e: Exception) {
+        ""
+    }
+}
 
 private fun findVersionLogoId(context: Context): Int {
     val names = arrayOf(
@@ -219,8 +238,9 @@ fun LoginScreen(
     val versionNickname = if (versionNicknameId != 0) {
         context.getString(versionNicknameId)
     } else {
-        "Egg"
+        "---"
     }
+    val versionName = remember { installedVersionName(context) }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
         Box(
@@ -313,6 +333,14 @@ fun LoginScreen(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
                     textAlign = TextAlign.Center
                 )
+                if (versionName.isNotEmpty()) {
+                    Text(
+                        text = "v$versionName",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
     }
@@ -581,3 +609,4 @@ private fun LoginForm(
         }
     }
 }
+
