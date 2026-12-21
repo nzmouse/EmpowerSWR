@@ -15,9 +15,12 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -55,6 +58,7 @@ import com.empowerswr.luksave.network.NetworkModule
 import com.empowerswr.luksave.network.NetworkModule.uploadService
 import com.empowerswr.luksave.ui.pdf.ContractSigningScreen
 import com.empowerswr.luksave.ui.idphoto.IdPhotoScreen
+import com.empowerswr.luksave.ui.notifications.PushNotificationHost
 import com.empowerswr.luksave.ui.screens.*
 import com.empowerswr.luksave.ui.theme.EmpowerSWRTheme
 import com.empowerswr.luksave.ui.survey.SurveyAudience
@@ -119,6 +123,7 @@ class MainActivity : ComponentActivity() {
         } else {
             Timber.i("No notification_id in intent")
         }
+        handleIntent(intent, ViewModelProvider(this)[EmpowerViewModel::class.java])
     }
 
     private fun reportNotificationRead(notificationId: String) {
@@ -186,9 +191,13 @@ class MainActivity : ComponentActivity() {
             Timber.e(e, "MainActivity: Failed to register download receiver")
         }
 
+        val viewModel: EmpowerViewModel = ViewModelProvider(this)[EmpowerViewModel::class.java]
+        intent.getStringExtra("notification_id")?.takeIf { it.isNotBlank() && it != "unknown" }?.let {
+            reportNotificationRead(it)
+        }
+        handleIntent(intent, viewModel)
         setContent {
             EmpowerSWRTheme {
-                val viewModel: EmpowerViewModel = ViewModelProvider(this)[EmpowerViewModel::class.java]
                 NavigationSetup(viewModel = viewModel, downloadCompleteFlow = downloadCompleteFlow)
             }
         }
@@ -202,13 +211,26 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?, viewModel: EmpowerViewModel) {
-        intent?.extras?.let { extras ->
-            val title = extras.getString("notification_title") ?: extras.getString("gcm.notification.title") ?: "No Title"
-            val body = extras.getString("notification_body") ?: extras.getString("gcm.notification.body") ?: "No Body"
-            viewModel.setNotificationFromIntent(title, body)
-        } ?: run {
+        val extras = intent?.extras ?: run {
             Timber.i("No notification data in intent")
+            return
         }
+        val title = extras.getString("notification_title")
+            ?: extras.getString("gcm.notification.title")
+        val body = extras.getString("notification_body")
+            ?: extras.getString("gcm.notification.body")
+        if (title.isNullOrBlank() && body.isNullOrBlank()) {
+            Timber.i("No notification data in intent")
+            return
+        }
+        val rawId = extras.getString("notification_id")
+            ?: extras.getString("google.message_id")
+        val messageId = rawId?.takeIf { it.isNotBlank() && it != "unknown" }
+        viewModel.enqueuePushNotification(title, body, messageId)
+        intent.removeExtra("notification_title")
+        intent.removeExtra("notification_body")
+        intent.removeExtra("gcm.notification.title")
+        intent.removeExtra("gcm.notification.body")
     }
 
     override fun onDestroy() {
@@ -489,6 +511,7 @@ fun NavigationSetup(viewModel: EmpowerViewModel, downloadCompleteFlow: SharedFlo
         )
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -716,5 +739,17 @@ fun NavigationSetup(viewModel: EmpowerViewModel, downloadCompleteFlow: SharedFlo
                 )
             }
         }
+    }
+        val showBottomBar = token != null &&
+            currentDestination != ROUTE_LOGIN &&
+            currentDestination != ROUTE_REGISTRATION &&
+            !isDocumentSessionRoute(currentDestination)
+        PushNotificationHost(
+            viewModel = viewModel,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = if (showBottomBar) 80.dp else 8.dp)
+        )
     }
 }

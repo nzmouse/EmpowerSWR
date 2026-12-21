@@ -25,6 +25,11 @@ object PrefsHelper {
         prefs.edit { putString(KEY_FCM_TOKEN, fcmToken) }
     }
 
+    fun getFcmToken(context: Context): String? {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_FCM_TOKEN, null)
+    }
+
     fun saveToken(context: Context, token: String, expiry: Long) {
         val prefs = context.getSharedPreferences("EmpowerSWRPrefs", Context.MODE_PRIVATE)
         prefs.edit().putString("token", token).putLong("tokenExpiry", expiry).apply()

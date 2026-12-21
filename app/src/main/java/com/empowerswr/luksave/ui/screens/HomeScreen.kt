@@ -149,8 +149,6 @@ fun HomeScreen(
     var usernameError by remember { mutableStateOf<String?>(null) }
     var showUsernameSuccess by remember { mutableStateOf(false) }
     val checkInError by viewModel.checkInError
-    val notifications by viewModel.notifications
-    val notificationFromIntent by viewModel.notificationFromIntent
     val isPhoneSubmitValid by remember { derivedStateOf { phone.matches(Regex("^\\d{7,15}$")) } }
     var showCheckInSection by remember { mutableStateOf(true) }
     var isRefreshing by remember { mutableStateOf(false) }
@@ -423,7 +421,6 @@ fun HomeScreen(
         FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
             if (task.isSuccessful) {
                 val fcmToken = task.result
-                PrefsHelper.saveFcmToken(localContext, fcmToken)
                 val workerId = PrefsHelper.getWorkerId(localContext)
                 if (workerId != null) {
                     viewModel.updateFcmToken(fcmToken, localContext)
@@ -433,47 +430,6 @@ fun HomeScreen(
             } else {
                 fcmError = "Failed to get FCM token: ${task.exception?.message}"
                 Timber.tag("HomeScreen").e(task.exception, "FCM Token Error: %s", task.exception?.message)
-            }
-        }
-    }
-
-    // Handle notifications from ViewModel
-    LaunchedEffect(notifications) {
-        notifications.forEach { notification ->
-            snackbarScope.launch {
-                try {
-                    val result = snackbarHostState.showSnackbar(
-                        message = "${notification.title}: ${notification.body}",
-                        actionLabel = "Dismiss",
-                        duration = SnackbarDuration.Indefinite
-                    )
-                    viewModel.removeNotification(notification)
-                } catch (e: Exception) {
-                    Timber.tag("HomeScreen").e(e, "Failed to show notification Snackbar")
-                }
-            }
-        }
-    }
-
-    // Handle intent-based notifications
-    LaunchedEffect(notificationFromIntent) {
-        notificationFromIntent?.let { (title, body) ->
-            if (title != null && body != null && title.isNotBlank() && body.isNotBlank()) {
-                snackbarScope.launch {
-                    try {
-                        Timber.i("Showing Snackbar for Title: $title, Body: $body")
-                        snackbarHostState.showSnackbar(
-                            message = "$title: $body",
-                            actionLabel = "Dismiss",
-                            duration = SnackbarDuration.Long
-                        )
-                        viewModel.setNotificationFromIntent(null, null)
-                    } catch (e: Exception) {
-                        Timber.tag("HomeScreen").e(e, "Failed to show intent notification Snackbar")
-                    }
-                }
-            } else {
-                Timber.i("Invalid notification data: Title=$title, Body=$body")
             }
         }
     }

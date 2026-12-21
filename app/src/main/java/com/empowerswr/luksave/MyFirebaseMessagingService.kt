@@ -11,69 +11,67 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import timber.log.Timber
+import com.empowerswr.luksave.network.BearerAuthInterceptor
 
 class MyFirebaseMessagingService : FirebaseMessagingService() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val api: EmpowerApi by lazy {
+        val client = OkHttpClient.Builder()
+            .addInterceptor(BearerAuthInterceptor())
+            .build()
         Retrofit.Builder()
-            .baseUrl("https://db.empowerswr.com/api/")
+            .baseUrl("https://db.nougro.com/api/")
+            .client(client)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(EmpowerApi::class.java)
-    }
-    override fun onCreate() {
-        super.onCreate()
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
 
-        val title = message.data["notification_title"] ?: message.notification?.title ?: message.data["title"] ?: "No Title"
-        val body = message.data["notification_body"] ?: message.notification?.body ?: message.data["body"] ?: "No Body"
+        val title = PushNotificationPayload.title(message.data, message.notification?.title)
+        val body = PushNotificationPayload.body(message.data, message.notification?.body)
+        val notificationId = PushNotificationPayload.notificationId(message.data, message.messageId)
+
+        if (!PushNotificationDeduper.tray.shouldAccept(message.messageId, title, body)) {
+            Timber.i("Dropping duplicate FCM message id=${message.messageId}")
+            return
+        }
 
         Timber.i("Firebase Message Received")
-        showSystemNotification(title, body, message.data["notification_id"] ?: "unknown")
-        // Emit to flow
-        CoroutineScope(Dispatchers.Main).launch {
-            NotificationHandler.emitNotification(title, body)
+
+        val inForeground = isAppInForeground()
+        val hasNotificationPayload = message.notification != null
+        if (PushNotificationPayload.shouldPostTrayNotification(hasNotificationPayload, inForeground)) {
+            showSystemNotification(title, body, notificationId, message.messageId)
+        } else {
+            Timber.i("Skipping local tray notification; FCM already displayed it")
         }
 
-        // Show notification
-        val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        val channelId = "EmpowerSWRChannel"
-        val notificationId = message.data["notification_id"] ?: "unknown"
-        val intent = Intent(this, MainActivity::class.java).apply {
-            putExtra("notification_title", title)
-            putExtra("notification_body", body)
-            putExtra("notification_id", notificationId)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        serviceScope.launch(Dispatchers.Main) {
+            NotificationHandler.emitNotification(title, body, message.messageId)
         }
-
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            System.currentTimeMillis().toInt(),  // Unique request code
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .build()
-
-        notificationManager.notify(System.currentTimeMillis().toInt(), notification)
     }
-    private fun showSystemNotification(title: String, body: String, notificationId: String) {
-        val channelId = "EmpowerSWRChannel"
+
+    private fun showSystemNotification(
+        title: String,
+        body: String,
+        notificationId: String,
+        messageId: String?
+    ) {
+        val channelId = CHANNEL_ID
         val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
 
-        // Channel
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 channelId,
@@ -87,33 +85,55 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
             putExtra("notification_title", title)
             putExtra("notification_body", body)
             putExtra("notification_id", notificationId)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
 
-        val pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val trayId = PushNotificationPayload.trayNotificationId(messageId, notificationId, title, body)
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            trayId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(pendingIntent)
             .build()
 
-        notificationManager.notify(System.currentTimeMillis().toInt(), notification)
+        notificationManager.notify(trayId, notification)
     }
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         Timber.i("New FCM Token Received")
+        val workerId = PrefsHelper.getWorkerId(this) ?: return
+        if (PrefsHelper.getFcmToken(this) == token) return
+        serviceScope.launch {
+            try {
+                val tokenBody = token.toRequestBody("text/plain".toMediaType())
+                api.updateFcmToken(workerId, tokenBody)
+                PrefsHelper.saveFcmToken(this@MyFirebaseMessagingService, token)
+                Timber.i("FCM token updated after refresh for workerId=$workerId")
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to update refreshed FCM token")
+            }
+        }
     }
 
-    // Helper method to check if the app is in the foreground
     private fun isAppInForeground(): Boolean {
         val appProcessInfo = ActivityManager.RunningAppProcessInfo()
         ActivityManager.getMyMemoryState(appProcessInfo)
         return appProcessInfo.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
+    companion object {
+        const val CHANNEL_ID = "EmpowerSWRChannel"
+    }
 }
