@@ -15,16 +15,16 @@ interface EmpowerApi {
     suspend fun register(@Body request: RegistrationRequest): Response<RegistrationResponse>
 
     @POST("api.php/login")
-    suspend fun login(@Body request: LoginRequest): LoginResponse
+    suspend fun login(@Body request: LoginRequest): Response<LoginResponse>
 
     @GET("api.php/worker")
-    suspend fun getWorkerDetails(@Query("token") token: String): WorkerResponse
+    suspend fun getWorkerDetails(): WorkerResponse
 
     @GET("api.php/alerts")
-    suspend fun getAlerts(@Query("token") token: String): List<Alert>
+    suspend fun getAlerts(): List<Alert>
 
     @POST("api.php/checkin")
-    suspend fun checkIn(@Query("token") token: String, @Body request: CheckInRequest): CheckInResponse
+    suspend fun checkIn(@Body request: CheckInRequest): CheckInResponse
 
     @POST("api.php/update-fcm-token")
     suspend fun updateFcmToken(
@@ -36,62 +36,52 @@ interface EmpowerApi {
 
     @POST("api.php/location")
     suspend fun saveLocation(
-        @Query("token") token: String,
         @Body request: LocationRequest
     ): LocationResponse
 
     @POST("user_updates.php/submit_update")  // Adjust path to match your api.php action
     suspend fun submitPendingUpdate(
-        @Query("token") token: String,
         @Body pendingData: Map<String, String>  // Flexible: field_key to new_value (string or map for complex like addresses)
     ): WorkerResponse  // Returns refreshed worker with pendingFields added
 
     @GET("flights.php/flights")
     suspend fun getFlightDetails(
-        @Query("workerId") workerId: String,
-        @Query("token") token: String
+        @Query("workerId") workerId: String
     ): FlightDetails
 
     @GET("flights.php/inbound")
     suspend fun getInboundFlightDetails(
-        @Query("workerId") workerId: String,
-        @Query("token") token: String
+        @Query("workerId") workerId: String
     ): InboundFlightDetails?
 
     @GET("flights.php/pdb")
     suspend fun getPdbDetails(
-        @Query("workerId") workerId: String,
-        @Query("token") token: String
+        @Query("workerId") workerId: String
     ): PdbDetails
 
 
     @POST("flights.php/update_pdb_status")
     suspend fun updatePdbStatus(
-        @Query("workerId") workerId: String,
-        @Query("token") token: String
+        @Query("workerId") workerId: String
     ): PdbUpdateResponse
 
     @POST("flights.php/update_flight_status")
     suspend fun updateFlightStatus(
-        @Query("workerId") workerId: String,
-        @Query("token") token: String
+        @Query("workerId") workerId: String
     ): PdbUpdateResponse
 
     @POST("flights.php/update_pdb_internal_status")
     suspend fun updatePdbInternalStatus(
-        @Query("workerId") workerId: String,
-        @Query("token") token: String
+        @Query("workerId") workerId: String
     ): PdbUpdateResponse
 
     @GET("information.php/directory")
     suspend fun getDirectory(
-        @Query("token") token: String,
         @Query("workerId") workerId: String
     ): List<DirectoryEntry>
 
     @GET("team.php/teams")
     suspend fun getTeams(
-        @Query("token") token: String,
         @Query("workerId") workerId: String,
         @Query("limit") limit: Int = 50,
         @Query("offset") offset: Int = 0
@@ -99,38 +89,33 @@ interface EmpowerApi {
 
     @GET("team.php/teams/locations")
     suspend fun getTeamLocations(
-        @Query("token") token: String,
         @Query("workerId") workerId: String,
         @Query("teamId") teamId: Int
     ): List<TeamLocation>
 
     @POST("team.php/teams/feedback")
-    suspend fun submitTeamFeedback(@Query("token") token: String, @Body body: FeedbackRequest): Response<Unit>
+    suspend fun submitTeamFeedback(@Body body: FeedbackRequest): Response<Unit>
 
     // Global feedback
     @POST("feedback.php/submit")
-    suspend fun submitFeedback(@Query("token") token: String, @Body body: FeedbackRequest): Response<Unit>
+    suspend fun submitFeedback(@Body body: FeedbackRequest): Response<Unit>
     @POST("team.php/teams/accept")
     suspend fun acceptApplication(
-        @Query("token") token: String,
         @Body body: Map<String, String>
     ): Response<Unit>
 
     @GET("team.php/teams/notices")
     suspend fun getNotices(
-        @Query("token") token: String,
         @Query("workerId") workerId: String
     ): Response<Map<String, String?>>
 
     @POST("updateContract.php/update_contract_status")
     suspend fun signContract(
-        @Query("token") token: String,
         @Query("workerId") workerId: String
     ): SignContractResponse
 
     @POST("api.php/updateUsername")
     suspend fun updateUsername(
-        @Query("token") token: String,
         @Body request: UpdateUsernameRequest
     ): UpdateUsernameResponse
 
@@ -153,13 +138,14 @@ interface EmpowerApi {
         @Field("type") type: String,      // "passport" or "nid"
         @Field("value") value: String,
         @Field("answer") answer: String
-    ): VerifyResetResponse
+    ): Response<VerifyResetResponse>
 
     @POST("api.php/reset_pin")
     suspend fun resetPin(
         @Query("workerId") workerId: String,
-        @Query("new_pin") newPin: String
-    ): ApiResponse
+        @Query("new_pin") newPin: String,
+        @Query("reset_token") resetToken: String
+    ): Response<ApiResponse>
 
     @POST("api.php/save_nid_and_secret")
     suspend fun saveNIDAndSecret(
@@ -193,16 +179,8 @@ interface EmpowerApi {
     @GET("api.php/required_tasks")
     suspend fun getRequiredTasks(@Query("scheme") scheme: String): RequiredTasksResponse
 
-    @retrofit2.http.POST("https://places.googleapis.com/v1/places:searchNearby")  // or your PHP proxy endpoint, e.g. "proxy/places-nearby"
-    suspend fun searchNearbyPlaces(
-        @retrofit2.http.Body request: NearbySearchRequest,
-        @retrofit2.http.Header("X-Goog-Api-Key") apiKey: String = "",  // empty if using proxy
-        @retrofit2.http.Header("X-Goog-FieldMask") fieldMask: String =
-            "places.displayName,places.formattedAddress,places.internationalPhoneNumber,places.location,places.types"
-    ): GooglePlacesResponse
-
     @POST("proxy/places-nearby.php")   // or whatever endpoint you create on your PHP server
-    suspend fun searchNearbyPlacesProxy(@Body request: NearbySearchRequest): GooglePlacesResponse
+    suspend fun searchNearbyPlacesProxy(@Body request: NearbySearchRequest): Response<GooglePlacesResponse>
 
     @POST("api.php/notification-read")
     suspend fun reportNotificationRead(
@@ -216,7 +194,7 @@ interface EmpowerApi {
         @Query("action") action: String,
         @Query("date") date: String,
         @Query("time") time: String
-    ): Response<Map<String, String>>
+    ): Response<EmedicalDateResponse>
 
     @GET("get_clinics.php")
     suspend fun getClinics(@Query("preferred") preferred: String): ClinicListResponse

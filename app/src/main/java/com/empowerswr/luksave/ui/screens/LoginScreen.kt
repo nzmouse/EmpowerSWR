@@ -53,7 +53,7 @@ import kotlinx.coroutines.launch
 private val RegisterGreen = Color(0xFF1B7A3D)
 private val RegisterGreenDark = Color(0xFF145C2E)
 
-// Installed version name (e.g. "4.1.2"), read at runtime from the package. Needs no BuildConfig.
+// Installed version name (e.g. "4.2"), read at runtime from the package. Needs no BuildConfig.
 private fun installedVersionName(context: Context): String {
     return try {
         val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -191,11 +191,12 @@ fun LoginScreen(
                 isFirstRun &&
                 (message.contains("invalid", ignoreCase = true) ||
                         message.contains("not found", ignoreCase = true) ||
-                        message.contains("incorrect", ignoreCase = true))
+                        message.contains("incorrect", ignoreCase = true) ||
+                        message == "Username o PIN i rong")
             ) {
                 "I no wok. Presim REJISTA."
             } else {
-                "Username o PIN i rong"
+                message
             }
             loginError = shown
             coroutineScope.launch {

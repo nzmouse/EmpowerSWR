@@ -2,8 +2,6 @@ package com.empowerswr.luksave
 
 import android.content.Context
 import androidx.core.content.edit
-import timber.log.Timber
-
 object PrefsHelper {
     private const val PREFS_NAME = "EmpowerSWRPrefs"
     private const val KEY_TOKEN = "token"
@@ -34,9 +32,7 @@ object PrefsHelper {
 
     fun getToken(context: Context): String? {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val token = prefs.getString(KEY_TOKEN, null)
-        Timber.i("Retrieved JWT Token: $token")
-        return token
+        return prefs.getString(KEY_TOKEN, null)
     }
 
     fun getTokenExpiry(context: Context): Long? {

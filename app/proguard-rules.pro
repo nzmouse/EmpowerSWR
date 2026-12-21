@@ -32,6 +32,8 @@
 # WorkerHistory.kt (package com.empowerswr.luksave, top level only) and FileItem
 # (package ...network). If a new Gson/Retrofit model class is added anywhere else, add its
 # package here.
+# 4.2: VerifyResetResponse.resetToken, ApiErrorBody, EmedicalDateResponse and
+# GooglePlacesResponse.success/message live in DataModels.kt and are covered by this keep.
 -keep class com.empowerswr.luksave.* {
     <fields>;
     <init>(...);
@@ -39,6 +41,12 @@
 -keep class com.empowerswr.luksave.network.* {
     <fields>;
     <init>(...);
+}
+-keepclassmembers class com.empowerswr.luksave.VerifyResetResponse {
+    <fields>;
+}
+-keepclassmembers class com.empowerswr.luksave.ApiErrorBody {
+    <fields>;
 }
 
 # --- Retrofit -------------------------------------------------------------------------

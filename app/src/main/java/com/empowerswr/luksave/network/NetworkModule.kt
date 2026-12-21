@@ -1,7 +1,6 @@
 package com.empowerswr.luksave.network
 
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.converter.scalars.ScalarsConverterFactory
@@ -9,11 +8,9 @@ import java.util.concurrent.TimeUnit
 
 object NetworkModule {
     private val retrofit: Retrofit by lazy {
-        val logging = HttpLoggingInterceptor { message ->
-        }.apply {
-            setLevel(HttpLoggingInterceptor.Level.BODY)
-        }
+        val logging = nougroLoggingInterceptor()
         val client = OkHttpClient.Builder()
+            .addInterceptor(BearerAuthInterceptor())
             .addInterceptor(logging)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)

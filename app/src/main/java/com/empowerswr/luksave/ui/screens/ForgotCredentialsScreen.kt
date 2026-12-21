@@ -34,10 +34,12 @@ fun ForgotCredentialsScreen(
 
     var verifiedWorkerId by remember { mutableStateOf<Int?>(null) }
     var verifiedUsername by remember { mutableStateOf<String?>(null) }
+    var verifiedResetToken by remember { mutableStateOf<String?>(null) }
 
     var newPin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
+    val pinReady = newPin.length == 4 && confirmPin.length == 4 && newPin.all { it.isDigit() }
 
     // Auto-detect type
     val detectedType = when {
@@ -111,14 +113,19 @@ fun ForgotCredentialsScreen(
 
                     isVerifying = true
 
-                    viewModel.verifyForReset(detectedType, documentValue, motherName) { success, workerId, username ->
+                    viewModel.verifyForReset(detectedType, documentValue, motherName) { success, workerId, username, resetToken, errorMessage ->
                         isVerifying = false
-                        if (success && workerId != null) {
+                        if (success && workerId != null && !resetToken.isNullOrBlank()) {
                             verifiedWorkerId = workerId
                             verifiedUsername = username
+                            verifiedResetToken = resetToken
                             showResultDialog = true
                         } else {
-                            Toast.makeText(context, "Invalid details. Please try again.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(
+                                context,
+                                errorMessage ?: "Invalid details. Please try again.",
+                                Toast.LENGTH_LONG
+                            ).show()
                         }
                     }
                 },
@@ -195,8 +202,8 @@ fun ForgotCredentialsScreen(
                 Column {
                     OutlinedTextField(
                         value = newPin,
-                        onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) newPin = it },
-                        label = { Text("New PIN (4-6 digits)") },
+                        onValueChange = { if (it.length <= 4 && it.all { c -> c.isDigit() }) newPin = it },
+                        label = { Text("New PIN (4 digits)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
                     )
 
@@ -204,7 +211,7 @@ fun ForgotCredentialsScreen(
 
                     OutlinedTextField(
                         value = confirmPin,
-                        onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) confirmPin = it },
+                        onValueChange = { if (it.length <= 4 && it.all { c -> c.isDigit() }) confirmPin = it },
                         label = { Text("Confirm New PIN") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
                     )
@@ -218,8 +225,8 @@ fun ForgotCredentialsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (newPin.length < 4 || newPin.length > 6) {
-                            pinError = "PIN must be 4-6 digits"
+                        if (newPin.length != 4 || !newPin.all { it.isDigit() }) {
+                            pinError = "PIN must be 4 digits"
                             return@Button
                         }
                         if (newPin != confirmPin) {
@@ -227,18 +234,23 @@ fun ForgotCredentialsScreen(
                             return@Button
                         }
 
-                        verifiedWorkerId?.let { wid ->
-                            viewModel.resetPin(wid, newPin) { success, message ->
+                        val wid = verifiedWorkerId
+                        val resetToken = verifiedResetToken
+                        if (wid != null && !resetToken.isNullOrBlank()) {
+                            viewModel.resetPin(wid, newPin, resetToken) { success, message ->
                                 if (success) {
                                     Toast.makeText(context, "PIN i reset finis!\nYu save login wetem niu PIN nao.", Toast.LENGTH_LONG).show()
                                     showPinDialog = false
                                     navController.popBackStack()
                                 } else {
-                                    pinError = message ?: "Failed to reset PIN"
+                                    pinError = message
                                 }
                             }
+                        } else {
+                            pinError = "Reset session expired. Please verify again."
                         }
-                    }
+                    },
+                    enabled = pinReady
                 ) {
                     Text("Save New PIN")
                 }
