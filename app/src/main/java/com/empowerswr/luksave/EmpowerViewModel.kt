@@ -803,7 +803,11 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val response = api.getFlightDetails(workerId)
+                val httpResponse = api.getFlightDetails(workerId)
+                if (!httpResponse.isSuccessful) {
+                    throw HttpException(httpResponse)
+                }
+                val response = httpResponse.body()
                 withContext(Dispatchers.Main) {
                     _flightDetails.value = response
                     _flightError.value = null
@@ -866,9 +870,12 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
                     return@launch
                 }
 
-                val response = api.getInboundFlightDetails(workerId)
-
-                _inboundFlightDetails.value = response
+                val httpResponse = api.getInboundFlightDetails(workerId)
+                if (!httpResponse.isSuccessful) {
+                    throw HttpException(httpResponse)
+                }
+                // HTTP 200 with JSON null means the worker has no inbound flight yet.
+                _inboundFlightDetails.value = httpResponse.body()
                 callback?.invoke(null)
 
             } catch (e: Exception) {
@@ -894,9 +901,13 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val response = api.getPdbDetails(workerId)
+                val httpResponse = api.getPdbDetails(workerId)
+                if (!httpResponse.isSuccessful) {
+                    throw HttpException(httpResponse)
+                }
+                val response = httpResponse.body()
                 withContext(Dispatchers.Main) {
-                    if (response.startDate == null && response.endDate == null && response.pdbLocationLong == null) {
+                    if (response == null || (response.startDate == null && response.endDate == null && response.pdbLocationLong == null)) {
                         _pdbDetails.value = null
                         _pdbError.value =
                             "No pre-departure details available at this time. Please check back later."

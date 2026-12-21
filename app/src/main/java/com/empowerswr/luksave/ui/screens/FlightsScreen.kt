@@ -2137,7 +2137,7 @@ fun FlightsScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = inboundError ?: "No return flight details available yet",
+                            text = inboundError ?: "No gat flaet blong kambak yet",
                             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
                             color = MaterialTheme.colorScheme.error,
                             textAlign = TextAlign.Center
