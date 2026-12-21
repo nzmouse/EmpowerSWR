@@ -332,11 +332,8 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         }
 
         viewModelScope.launch {
-            NotificationHandler.notificationFlow.collect { notificationData ->
-                val notification =
-                    Notification(notificationData.first ?: "", notificationData.second ?: "")
-                _notifications.value =
-                    _notifications.value.toMutableList().apply { add(notification) }
+            NotificationHandler.notificationFlow.collect { incoming ->
+                enqueuePushNotification(incoming.title, incoming.body, incoming.messageId)
             }
         }
     }
@@ -456,6 +453,14 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
 
             }
+            if (fcmToken.isBlank()) {
+                Timber.e("Skipping empty FCM token update")
+                return@launch
+            }
+            if (PrefsHelper.getFcmToken(context) == fcmToken) {
+                Timber.i("FCM token unchanged for workerId=$workerId; skip upload")
+                return@launch
+            }
             val tokenBody = fcmToken.toRequestBody("text/plain".toMediaType())
             try {
                 api.updateFcmToken(workerId, tokenBody)
@@ -488,6 +493,24 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
 
     fun setNotificationFromIntent(title: String?, body: String?) {
         _notificationFromIntent.value = title to body
+        enqueuePushNotification(title, body)
+    }
+
+    fun enqueuePushNotification(title: String?, body: String?, messageId: String? = null) {
+        val resolvedTitle = title?.trim().orEmpty()
+        val resolvedBody = body?.trim().orEmpty()
+        if (resolvedTitle.isEmpty() && resolvedBody.isEmpty()) return
+        val displayTitle = resolvedTitle.ifEmpty { PushNotificationPayload.DEFAULT_TITLE }
+        val displayBody = resolvedBody.ifEmpty { PushNotificationPayload.DEFAULT_BODY }
+        if (_notifications.value.any { it.title == displayTitle && it.body == displayBody }) {
+            Timber.i("Dropping in-app notification already queued")
+            return
+        }
+        if (!PushNotificationDeduper.inApp.shouldAccept(messageId, displayTitle, displayBody)) {
+            Timber.i("Dropping duplicate in-app notification")
+            return
+        }
+        _notifications.value = _notifications.value + Notification(displayTitle, displayBody)
     }
 
     fun removeNotification(notification: Notification) {

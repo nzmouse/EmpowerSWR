@@ -73,8 +73,6 @@ fun WorkerDetailsScreen(
     val workerDetails by viewModel.workerDetails
     val history by viewModel.history
     val alerts by viewModel.alerts
-    val notifications by viewModel.notifications
-    val notificationFromIntent by viewModel.notificationFromIntent
     val pendingFields by viewModel.pendingFields
     val localContext = LocalContext.current
     var isRefreshing by remember { mutableStateOf(false) }
@@ -127,7 +125,6 @@ fun WorkerDetailsScreen(
             if (task.isSuccessful) {
                 val fcmToken = task.result
                 Timber.i("FCM Token loaded")
-                PrefsHelper.saveFcmToken(context, fcmToken)
                 val workerId = PrefsHelper.getWorkerId(context)
                 if (workerId != null) {
                     viewModel.updateFcmToken(fcmToken, localContext)
@@ -159,41 +156,6 @@ fun WorkerDetailsScreen(
         }
     }
 
-    LaunchedEffect(notifications) {
-        notifications.forEach { notification ->
-
-            coroutineScope.launch {
-                try {
-                    val result = snackbarHostState.showSnackbar(
-                        message = "${notification.title}: ${notification.body}",
-                        actionLabel = "Dismiss",
-                        duration = SnackbarDuration.Indefinite
-                    )
-                    viewModel.removeNotification(notification)
-                } catch (e: Exception) {
-                    Timber.tag("WorkerDetailsScreen").e(e, "Failed to show Snackbar")
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(notificationFromIntent) {
-        val (title, body) = notificationFromIntent
-        if (title != null || body != null) {
-            coroutineScope.launch {
-                try {
-                    val result = snackbarHostState.showSnackbar(
-                        message = "$title: $body",
-                        actionLabel = "Dismiss",
-                        duration = SnackbarDuration.Indefinite
-                    )
-                    viewModel.setNotificationFromIntent(null, null)
-                } catch (e: Exception) {
-                    Timber.tag("WorkerDetailsScreen").e(e, "Failed to show Snackbar")
-                }
-            }
-        }
-    }
     // Save NID Expiry Date - must be inside the composable
     fun saveNIDExpiry() {
         if (!nidExpInput.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) {
