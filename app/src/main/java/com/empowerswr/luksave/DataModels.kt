@@ -229,6 +229,18 @@ data class VerifyResetResponse(
     val success: Boolean,
     val worker_id: Int? = null,
     val username: String? = null,
+    val message: String? = null,
+    @SerializedName("reset_token") val resetToken: String? = null
+)
+
+data class ApiErrorBody(
+    val success: Boolean? = null,
+    val message: String? = null,
+    val error: String? = null
+)
+
+data class EmedicalDateResponse(
+    val success: Boolean? = null,
     val message: String? = null
 )
 
@@ -256,7 +268,9 @@ data class NearbyPlace(
 
 // Google Places (New) models - minimal for our needs
 data class GooglePlacesResponse(
-    val places: List<GooglePlace>?
+    val places: List<GooglePlace>?,
+    val success: Boolean? = null,
+    val message: String? = null
 )
 
 data class GooglePlace(

@@ -25,7 +25,10 @@ import retrofit2.converter.gson.GsonConverterFactory
 import timber.log.Timber
 import java.net.UnknownHostException
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
+import com.empowerswr.luksave.network.ApiMessages
+import com.empowerswr.luksave.network.AuthSession
+import com.empowerswr.luksave.network.BearerAuthInterceptor
+import com.empowerswr.luksave.network.nougroLoggingInterceptor
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.*
@@ -113,10 +116,9 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
     private val _notices = MutableStateFlow<String?>(null)
     val notices: StateFlow<String?> = _notices.asStateFlow()
 
-    private val logging = HttpLoggingInterceptor().apply {
-        setLevel(HttpLoggingInterceptor.Level.BODY)
-    }
+    private val logging = nougroLoggingInterceptor()
     private val client = OkHttpClient.Builder()
+        .addInterceptor(BearerAuthInterceptor())
         .addInterceptor(logging)
         .build()
 
@@ -307,12 +309,14 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
 
 
     init {
+        AuthSession.onUnauthorized = { handleUnauthorized() }
         val savedToken = PrefsHelper.getToken(getApplication())
         val savedTokenExpiry = PrefsHelper.getTokenExpiry(getApplication())
         if (savedToken != null && savedTokenExpiry != null) {
             val currentTime = System.currentTimeMillis() / 1000
             if (savedTokenExpiry > currentTime && isValidJwt(savedToken)) {
                 _token.value = savedToken
+                AuthSession.token = savedToken
                 viewModelScope.launch {
                     fetchWorkerDetails(getApplication())
                     fetchHistory(getApplication())
@@ -321,7 +325,10 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
             } else {
                 PrefsHelper.clearToken(getApplication())
                 _token.value = null
+                AuthSession.token = null
             }
+        } else {
+            AuthSession.token = savedToken?.takeIf { isValidJwt(it) }
         }
 
         viewModelScope.launch {
@@ -360,6 +367,7 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
                 if (response.isSuccessful) {
                     response.body()?.let { tokenResponse ->
                         _token.value = tokenResponse.token
+                        AuthSession.token = tokenResponse.token
                         PrefsHelper.saveWorkerId(context, tokenResponse.workerId)
                         PrefsHelper.saveToken(context, tokenResponse.token, tokenResponse.expiry)
                         PrefsHelper.setRegistered(context, true)
@@ -403,15 +411,24 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
                     pin,
                     installedVersion(context)
                 )
-                val loginResponse = api.login(request)
-                if (!isValidJwt(loginResponse.token)) {
+                val response = api.login(request)
+                if (!response.isSuccessful) {
+                    val serverMessage = ApiMessages.fromJson(response.errorBody()?.string())
+                    _loginError.value = serverMessage
+                        ?: if (response.code() == 401) "Username o PIN i rong"
+                        else "Login failed: HTTP ${response.code()}"
+                    return@launch
+                }
+                val loginResponse = response.body()
+                if (loginResponse == null || !isValidJwt(loginResponse.token)) {
                     throw IllegalStateException("Invalid JWT token received")
                 }
                 if (loginResponse.workerId.isNullOrEmpty()) {
-                    Timber.e("Login: No workerId in response: $loginResponse")
+                    Timber.e("Login: No workerId in response")
                     throw IllegalStateException("No workerId in login response")
                 }
                 _token.value = loginResponse.token
+                AuthSession.token = loginResponse.token
                 PrefsHelper.saveWorkerId(context, loginResponse.workerId)
                 PrefsHelper.saveToken(context, loginResponse.token, loginResponse.expiry)
                 PrefsHelper.saveUsername(context, loginResponse.username)
@@ -421,6 +438,9 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
                 fetchWorkerDetails(context)
                 fetchHistory(context)
                 fetchAlerts(context)
+            } catch (e: UnknownHostException) {
+                Timber.e(e, "Network error during login")
+                _loginError.value = "Login failed: Unable to connect to server"
             } catch (e: Exception) {
                 Timber.e(e, "Unexpected error during login")
                 _loginError.value = "Login failed: ${e.message}"
@@ -437,12 +457,6 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
 
             }
             val tokenBody = fcmToken.toRequestBody("text/plain".toMediaType())
-            Timber.i("=== FCM TOKEN DEBUG ===")
-            Timber.i("WorkerId: $workerId")
-            Timber.i("Token length: ${fcmToken.length}")
-            Timber.i("Token preview: ${fcmToken.take(80)}...")
-            Timber.i("========================")
-            Timber.i("Sending FCM token to server: workerId=$workerId | token=$fcmToken (length=${fcmToken.length})")
             try {
                 api.updateFcmToken(workerId, tokenBody)
                 PrefsHelper.saveFcmToken(context, fcmToken)
@@ -456,6 +470,7 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
     fun setToken(token: String?, context: Context) {
         if (token != null && isValidJwt(token)) {
             _token.value = token
+            AuthSession.token = token
             val expiry = (System.currentTimeMillis() / 1000) + 24 * 60 * 60 // 24 hours
             PrefsHelper.saveToken(context, token, expiry)
             fetchWorkerDetails(context)
@@ -464,6 +479,7 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         } else {
             PrefsHelper.clearToken(context)
             _token.value = null
+            AuthSession.token = null
             _workerDetails.value = null
             _history.value = emptyList()
             _alerts.value = emptyList()
@@ -486,8 +502,8 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
             try {
-                val token = _token.value ?: throw IllegalStateException("No token available")
-                val response = api.getWorkerDetails(token)
+                _token.value ?: throw IllegalStateException("No token available")
+                val response = api.getWorkerDetails()
                 withContext(Dispatchers.Main) {
                     _workerDetails.value = response
                     PrefsHelper.saveWorkerDetails(context, response.firstName, response.surname)
@@ -530,8 +546,8 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
     fun fetchAlerts(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val token = _token.value ?: throw IllegalStateException("No token available")
-                val response = api.getAlerts(token)
+                _token.value ?: throw IllegalStateException("No token available")
+                val response = api.getAlerts()
                 withContext(Dispatchers.Main) {
                     _alerts.value = response
                 }
@@ -557,11 +573,10 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
                 if (!phone.matches(Regex("^\\d{7,15}$"))) {
                     throw IllegalArgumentException("Phone number must be 7-15 digits")
                 }
-                val token = _token.value ?: throw IllegalStateException("No token available")
+                _token.value ?: throw IllegalStateException("No token available")
                 val workerId = PrefsHelper.getWorkerId(context)
                     ?: throw IllegalStateException("No workerId available")
-                Timber.d("checkIn: token=$token, workerId=$workerId")
-                val response = api.checkIn(token, CheckInRequest(phone, workerId))
+                val response = api.checkIn(CheckInRequest(phone, workerId))
                 _checkInSuccess.value = response.success
                 _checkInError.value = response.message
                     ?: if (response.success) "Check-in successful" else "Check-in failed"
@@ -585,11 +600,10 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
     fun signContract(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val token = _token.value ?: throw IllegalStateException("No token available")
+                _token.value ?: throw IllegalStateException("No token available")
                 val workerId = PrefsHelper.getWorkerId(context)
                     ?: throw IllegalStateException("No workerId available")
-                Timber.d("signContract: token=$token, workerId=$workerId")
-                val response = api.signContract(token, workerId)
+                val response = api.signContract(workerId)
                 _contractSuccess.value = response.success
                 _contractError.value = response.message
                     ?: if (response.success) "Plis bae yu traem kam saen lo wik ia" else "Contract signing failed"
@@ -617,9 +631,9 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
             try {
-                val token = _token.value ?: throw IllegalStateException("No token available")
+                _token.value ?: throw IllegalStateException("No token available")
                 val response =
-                    api.saveLocation(token, LocationRequest(workerId, latitude, longitude, action))
+                    api.saveLocation(LocationRequest(workerId, latitude, longitude, action))
                 if (!response.success) {
                     Timber.e("Failed to save location: ${response.message}")
                 }
@@ -634,9 +648,15 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         _checkInError.value = null
     }
 
-    fun logout(context: Context?) {
+    private fun handleUnauthorized() {
+        if (_token.value == null && AuthSession.token == null) return
+        logout(getApplication(), sessionExpired = true)
+    }
+
+    fun logout(context: Context?, sessionExpired: Boolean = false) {
         _token.value = null
-        _loginError.value = null
+        AuthSession.token = null
+        _loginError.value = if (sessionExpired) "Plis login bakegen." else null
         _workerDetails.value = null
         _history.value = emptyList()
         _alerts.value = emptyList()
@@ -667,7 +687,6 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val response = api.submitPendingUpdate(
-                    token = currentToken,
                     pendingData = mapOf(
                         "worker_id" to workerId,
                         "field_key" to "prefName",
@@ -704,7 +723,6 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val response = api.submitPendingUpdate(
-                    token = currentToken,
                     pendingData = mapOf(
                         "worker_id" to workerId,
                         "field_key" to "contacts",
@@ -748,7 +766,6 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
                     append("}")
                 }
                 val response = api.submitPendingUpdate(
-                    token = currentToken,
                     pendingData = mapOf(
                         "worker_id" to workerId,
                         "field_key" to "passport",
@@ -786,7 +803,7 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val response = api.getFlightDetails(workerId, currentToken)
+                val response = api.getFlightDetails(workerId)
                 withContext(Dispatchers.Main) {
                     _flightDetails.value = response
                     _flightError.value = null
@@ -849,7 +866,7 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
                     return@launch
                 }
 
-                val response = api.getInboundFlightDetails(workerId, currentToken)
+                val response = api.getInboundFlightDetails(workerId)
 
                 _inboundFlightDetails.value = response
                 callback?.invoke(null)
@@ -877,7 +894,7 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val response = api.getPdbDetails(workerId, currentToken)
+                val response = api.getPdbDetails(workerId)
                 withContext(Dispatchers.Main) {
                     if (response.startDate == null && response.endDate == null && response.pdbLocationLong == null) {
                         _pdbDetails.value = null
@@ -929,7 +946,7 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             try {
-                val response = api.updatePdbStatus(workerId, currentToken)
+                val response = api.updatePdbStatus(workerId)
                 withContext(Dispatchers.Main) {
                     if (response.success) {
                         fetchPdbDetails(context) { error ->
@@ -967,7 +984,7 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             try {
-                val response = api.updatePdbInternalStatus(workerId, currentToken)
+                val response = api.updatePdbInternalStatus(workerId)
                 withContext(Dispatchers.Main) {
                     if (response.success) {
                         fetchPdbDetails(context) { error ->
@@ -1006,7 +1023,7 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             try {
-                val response = api.updateFlightStatus(workerId, currentToken)
+                val response = api.updateFlightStatus(workerId)
                 withContext(Dispatchers.Main) {
                     if (response.success) {
                         fetchFlightDetails(context) { error ->
@@ -1044,7 +1061,7 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val entries = api.getDirectory(token, workerId)
+                val entries = api.getDirectory(workerId)
                 withContext(Dispatchers.Main) {
                     _directoryEntries.value = entries
                 }
@@ -1072,12 +1089,12 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             try {
-                val teams = api.getTeams(token, workerId, limit, offset)
+                val teams = api.getTeams(workerId, limit, offset)
                 withContext(Dispatchers.Main) {
                     _teamEntries.value =
                         teams.filter { it.teamName != null && it.teamName.isNotEmpty() }
                     _teamEntries.value.forEach { team ->
-                        fetchTeamLocations(token, workerId, team.teamId)
+                        fetchTeamLocations(workerId, team.teamId)
                     }
                 }
             } catch (e: HttpException) {
@@ -1091,10 +1108,10 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // Update fetchTeamLocations
-    private fun fetchTeamLocations(token: String, workerId: String, teamId: Int) {
+    private fun fetchTeamLocations(workerId: String, teamId: Int) {
         viewModelScope.launch {
             try {
-                val locations = api.getTeamLocations(token, workerId, teamId)
+                val locations = api.getTeamLocations(workerId, teamId)
                 withContext(Dispatchers.Main) {
                     _teamLocations.value = _teamLocations.value.toMutableMap().apply {
                         put(teamId, locations)
@@ -1141,9 +1158,9 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
             body
         )
         val response = if (teamId > 0) {
-            api.submitTeamFeedback(token, body)
+            api.submitTeamFeedback(body)
         } else {
-            api.submitFeedback(token, body)
+            api.submitFeedback(body)
         }
         if (!response.isSuccessful) {
             Timber.e(
@@ -1161,7 +1178,7 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
             ?: throw IllegalArgumentException("No workerId available")
         val token = _token.value ?: throw IllegalStateException("No token available")
         val body = mapOf("workerId" to workerId)
-        val response = api.acceptApplication(token, body)
+        val response = api.acceptApplication(body)
         if (!response.isSuccessful) {
             throw HttpException(response)
         }
@@ -1180,7 +1197,7 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         try {
-            val response = api.getNotices(token, workerId)
+            val response = api.getNotices(workerId)
             if (response.isSuccessful) {
                 val body = response.body()
                 withContext(Dispatchers.Main) {
@@ -1213,9 +1230,9 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
                     onError("Session expired. Please log in again.")
                     return@launch
                 }
-                Timber.d("UpdateUsername: Calling API with workerId=$workerId, username=$username, token=$token")
+                Timber.d("UpdateUsername: Calling API with workerId=$workerId, username=$username")
                 val request = UpdateUsernameRequest(workerId, username)
-                val response = api.updateUsername(token, request)
+                val response = api.updateUsername(request)
                 if (response.success) {
                     PrefsHelper.saveUsername(context, username)
                     _showUsernamePrompt.value = false
@@ -1370,32 +1387,48 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
     // Verify Passport or NID for reset
-    fun verifyForReset(type: String, value: String, answer: String, onResult: (Boolean, Int?, String?) -> Unit) {
+    fun verifyForReset(
+        type: String,
+        value: String,
+        answer: String,
+        onResult: (Boolean, Int?, String?, String?, String?) -> Unit
+    ) {
         viewModelScope.launch {
             try {
                 val response = api.verifyForReset(type, value, answer)
-
-                if (response.success && response.worker_id != null) {
-                    onResult(true, response.worker_id, response.username)
+                if (!response.isSuccessful) {
+                    val serverMessage = ApiMessages.fromJson(response.errorBody()?.string())
+                    onResult(false, null, null, null, serverMessage ?: "Invalid details. Please try again.")
+                    return@launch
+                }
+                val body = response.body()
+                if (body?.success == true && body.worker_id != null && !body.resetToken.isNullOrBlank()) {
+                    onResult(true, body.worker_id, body.username, body.resetToken, null)
                 } else {
-                    onResult(false, null, null)
+                    onResult(false, null, null, null, body?.message ?: "Invalid details. Please try again.")
                 }
             } catch (e: Exception) {
                 Timber.e(e, "verifyForReset failed")
-                onResult(false, null, null)
+                onResult(false, null, null, null, "Network error. Please try again.")
             }
         }
     }
 
     // Reset PIN
-    fun resetPin(workerId: Int, newPin: String, onResult: (Boolean, String) -> Unit) {
+    fun resetPin(workerId: Int, newPin: String, resetToken: String, onResult: (Boolean, String) -> Unit) {
         viewModelScope.launch {
             try {
-                val response = api.resetPin(workerId.toString(), newPin)   // <-- direct parameters
-
+                val response = api.resetPin(workerId.toString(), newPin, resetToken)
+                if (!response.isSuccessful) {
+                    val serverMessage = ApiMessages.fromJson(response.errorBody()?.string())
+                    onResult(false, serverMessage ?: "Failed to reset PIN")
+                    return@launch
+                }
+                val body = response.body()
+                val success = body?.success == true
                 onResult(
-                    response.success,
-                    response.message ?: if (response.success) "PIN i reset finis" else "Failed to reset PIN"
+                    success,
+                    body?.message ?: if (success) "PIN i reset finis" else "Failed to reset PIN"
                 )
             } catch (e: Exception) {
                 Timber.e(e, "resetPin failed")
@@ -1599,9 +1632,17 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
 
             Timber.i("🔄 Calling proxy for strict nearby services → lat=$lat, lng=$lng")
 
-            val response = api.searchNearbyPlacesProxy(request)
+            val httpResponse = api.searchNearbyPlacesProxy(request)
+            if (!httpResponse.isSuccessful) {
+                val serverMessage = ApiMessages.fromJson(httpResponse.errorBody()?.string())
+                throw IllegalStateException(serverMessage ?: "Could not load nearby services")
+            }
+            val response = httpResponse.body()
+            if (response?.success == false) {
+                throw IllegalStateException(response.message ?: "Could not load nearby services")
+            }
 
-            val places = response.places ?: emptyList()
+            val places = response?.places ?: emptyList()
 
             places.mapNotNull { place ->
                 val name = place.displayName?.text ?: return@mapNotNull null
@@ -1650,7 +1691,7 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
 
         } catch (e: Exception) {
             Timber.e(e, "Failed to fetch nearby services from proxy")
-            emptyList()
+            throw e
         }
     }
 
@@ -1676,15 +1717,33 @@ class EmpowerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             try {
                 val response = api.updateEmedicalDate(workerId, action, date, time)
-                if (response.isSuccessful) {
+                val body = response.body()
+                val failed = !response.isSuccessful || body?.success == false
+                if (!failed) {
                     fetchWorkerDetails(context) { error ->
                         error?.let { Timber.w("Refresh after emedical date failed: $it") }
                     }
                 } else {
-                    Timber.e("updateEmedicalDate failed: ${response.code()} ${response.errorBody()?.string()}")
+                    val serverMessage = body?.message
+                        ?: ApiMessages.fromJson(response.errorBody()?.string())
+                    Timber.e("updateEmedicalDate failed: ${response.code()}")
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(
+                            context,
+                            serverMessage ?: "Medical status i no save jenis long app",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             } catch (e: Exception) {
                 Timber.e(e, "updateEmedicalDate failed")
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        context,
+                        e.message ?: "Medical status i no save jenis long app",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }

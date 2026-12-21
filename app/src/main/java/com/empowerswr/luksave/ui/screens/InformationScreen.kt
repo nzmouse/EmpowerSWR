@@ -46,6 +46,7 @@ fun InformationScreen(
     // Nearby services state
     val currentLocation by viewModel.currentLocation.collectAsState()
     var nearbyPlaces by remember { mutableStateOf<List<NearbyPlace>>(emptyList()) }
+    var nearbyError by remember { mutableStateOf<String?>(null) }
     var isNearbyLoading by remember { mutableStateOf(false) }
 
     // Log screen usage
@@ -156,9 +157,14 @@ fun InformationScreen(
                                 )
                             } else if (nearbyPlaces.isEmpty()) {
                                 Text(
-                                    text = "Tap Refresh to find nearby services based on your current location.",
+                                    text = nearbyError
+                                        ?: "Tap Refresh to find nearby services based on your current location.",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (nearbyError != null) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
                             } else {
                                 LazyColumn(
@@ -238,6 +244,7 @@ fun InformationScreen(
                 if (location != null) {
                     Timber.i("📍 Location changed → lat=${location.latitude}, lng=${location.longitude}")
                     isNearbyLoading = true
+                    nearbyError = null
 
                     coroutineScope.launch {
                         try {
@@ -251,6 +258,7 @@ fun InformationScreen(
                         } catch (e: Exception) {
                             Timber.e(e, "❌ fetchNearbyServices error")
                             nearbyPlaces = emptyList()
+                            nearbyError = e.message ?: "Could not load nearby services"
                         } finally {
                             isNearbyLoading = false
                         }

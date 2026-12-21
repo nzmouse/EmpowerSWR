@@ -15,8 +15,8 @@ android {
         applicationId = "com.empowerswr.luksave"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
-        versionName = "4.1.2"
+        versionCode = 17
+        versionName = "4.2"
     }
     signingConfigs {
         create("release") {

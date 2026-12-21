@@ -42,3 +42,7 @@ google-services.json
 /app/release/data.csv.bak
 /app/src/main/java/com/empowerswr/luksave/network/test.kt
 /app/release/upload_cert.der
+/app/release/mapping.txt
+/app/release/*.apk
+/app/release/*.aab
+mapping.txt
