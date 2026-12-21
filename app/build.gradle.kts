@@ -115,6 +115,8 @@ dependencies {
     // Survey feed: open surveys in a Chrome Custom Tab (outside the app, so the app cannot read the survey)
     implementation(libs.androidx.browser)
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.kotlinx.coroutines.test)
     implementation(libs.play.services.location)
     implementation(libs.play.services.auth) // Phone Number Hint for the contact form
     implementation(libs.signature.pad)

@@ -44,20 +44,22 @@ interface EmpowerApi {
         @Body pendingData: Map<String, String>  // Flexible: field_key to new_value (string or map for complex like addresses)
     ): WorkerResponse  // Returns refreshed worker with pendingFields added
 
+    // flights.php can answer HTTP 200 with JSON `null` when there is no row. Retrofit 3.0
+    // ignores Kotlin `?` on suspend body returns, so these use Response and a nullable body.
     @GET("flights.php/flights")
     suspend fun getFlightDetails(
         @Query("workerId") workerId: String
-    ): FlightDetails
+    ): Response<FlightDetails>
 
     @GET("flights.php/inbound")
     suspend fun getInboundFlightDetails(
         @Query("workerId") workerId: String
-    ): InboundFlightDetails?
+    ): Response<InboundFlightDetails>
 
     @GET("flights.php/pdb")
     suspend fun getPdbDetails(
         @Query("workerId") workerId: String
-    ): PdbDetails
+    ): Response<PdbDetails>
 
 
     @POST("flights.php/update_pdb_status")
